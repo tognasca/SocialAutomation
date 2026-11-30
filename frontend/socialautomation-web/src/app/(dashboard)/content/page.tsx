@@ -9,6 +9,7 @@ import { isAxiosError } from 'axios'
 import type { InstagramAccount } from '@/types/instagram'
 import type { ContentItem, GeneratedAiContent } from '@/types/content'
 import { FileText, Sparkles, Calendar, Clock } from 'lucide-react'
+import { VideoEditor } from './video-editor'
 import { ArtworkEditor } from './artwork-editor'
 import { createJpeg, type Brand, type Slide } from './artwork'
 
@@ -17,6 +18,11 @@ const defaultBrand: Brand = { name: '', background: '#17243a', foreground: '#f8e
 
 export default function ContentPage() {
   const [items, setItems] = useState<ContentItem[]>([])
+  const [month, setMonth] = useState(() => {
+    const now = new Date()
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
+  })
+  const [showCalendar, setShowCalendar] = useState(false)
   const [topic, setTopic] = useState('')
   const [contentType, setContentType] = useState('Post')
   const [generating, setGenerating] = useState(false)
@@ -49,6 +55,14 @@ export default function ContentPage() {
     const res = await api.get('/api/content')
     setItems(res.data.data)
   }
+
+  const calendarItems = items.filter(item => {
+    if (!item.scheduledAt) return false
+    const date = new Date(item.scheduledAt)
+    const localMonth = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`
+    return localMonth === month
+  }).sort((a, b) => Date.parse(a.scheduledAt!) - Date.parse(b.scheduledAt!))
+  const visibleItems = showCalendar ? calendarItems : items
 
   const carousel = contentType === 'Carousel'
   const story = contentType === 'Story'
@@ -183,6 +197,14 @@ export default function ContentPage() {
               })} disabled={generating || saving || !topic.trim()}>Compor sem IA</Button>
             </form>
 
+            <VideoEditor scenes={generated?.reelScenes ?? []} onUseInReel={url => {
+              setContentType('Reel')
+              setMediaUrl(url)
+              if (contentType !== 'Reel' || !generated) {
+                setGenerated({ title: topic.trim(), caption: '', hashtags: [], cta: '', visualSuggestion: '', reelScenes: [] })
+              }
+            }} />
+
             {generated && (
               <fieldset disabled={saving || generating} className="mt-6 min-w-0 p-4 border rounded-xl bg-muted/30 space-y-3 text-sm">
                 <label className="block">Título
@@ -273,7 +295,23 @@ export default function ContentPage() {
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
-            {items.map((item) => (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button type="button" size="sm" variant={showCalendar ? 'outline' : 'default'}
+                onClick={() => setShowCalendar(false)}>Todos</Button>
+              <Button type="button" size="sm" variant={showCalendar ? 'default' : 'outline'}
+                onClick={() => setShowCalendar(true)}>Calendário editorial</Button>
+            </div>
+            {showCalendar && <div className="space-y-2">
+              <label className="block text-sm">Mês do calendário
+                <Input type="month" value={month} onChange={e => setMonth(e.target.value)} />
+              </label>
+              <p className="text-sm text-muted-foreground">
+                {calendarItems.filter(item => item.status === 'Agendado').length} agendadas ·{' '}
+                {calendarItems.filter(item => item.status === 'Publicado').length} publicadas ·{' '}
+                {calendarItems.filter(item => item.status === 'Erro').length} com erro
+              </p>
+            </div>}
+            {visibleItems.map((item) => (
               <div key={item.id} className="p-3 border rounded-lg flex items-center justify-between hover:bg-muted/20 transition-colors">
                 <div className="space-y-1">
                   <div className="flex items-center gap-2">
@@ -301,9 +339,9 @@ export default function ContentPage() {
               </div>
             ))}
 
-            {items.length === 0 && (
+            {visibleItems.length === 0 && (
               <p className="text-center text-sm text-muted-foreground py-8">
-                Nenhum conteúdo criado ainda. Gere seu primeiro post acima!
+                {showCalendar ? 'Nenhuma publicação neste mês.' : 'Nenhum conteúdo criado.'}
               </p>
             )}
           </CardContent>
