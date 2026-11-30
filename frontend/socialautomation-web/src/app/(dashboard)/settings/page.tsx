@@ -1,6 +1,7 @@
 
 'use client'
 
+import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -79,6 +80,30 @@ export default function SettingsPage() {
               {loading ? 'Salvando...' : 'Salvar'}
             </Button>
           </form>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Integrações e primeiros passos</CardTitle>
+        </CardHeader>
+        <CardContent className="grid gap-3 sm:grid-cols-2">
+          <Link href="/instagram" className="rounded-md border p-4 hover:bg-muted">
+            <span className="block font-medium">Instagram</span>
+            <span className="text-sm text-muted-foreground">Conecte as contas da empresa e gerencie a publicação e o atendimento.</span>
+          </Link>
+          <Link href="/ai" className="rounded-md border p-4 hover:bg-muted">
+            <span className="block font-medium">OpenAI e Ollama</span>
+            <span className="text-sm text-muted-foreground">Escolha o provedor e configure o agente e a base de conhecimento.</span>
+          </Link>
+          <Link href="/automation/campaigns" className="rounded-md border p-4 hover:bg-muted">
+            <span className="block font-medium">Campanhas</span>
+            <span className="text-sm text-muted-foreground">Configure a captação, a qualificação e a jornada de vendas.</span>
+          </Link>
+          <Link href="/content" className="rounded-md border p-4 hover:bg-muted">
+            <span className="block font-medium">Estúdio de conteúdo</span>
+            <span className="text-sm text-muted-foreground">Crie material, exporte vídeos e consulte o calendário editorial.</span>
+          </Link>
         </CardContent>
       </Card>
 

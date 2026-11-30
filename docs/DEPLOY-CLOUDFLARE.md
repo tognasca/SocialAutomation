@@ -97,3 +97,13 @@ Depois de atualizar a API, o worker e o frontend, abra uma campanha com material
 Selecione a origem antes de copiar o link para cada canal. O painel usa a primeira origem registrada na sessão do visitante. O visitante recebe o checklist sem informar contato. Para solicitar retorno e reservar uma demonstração, ele informa e-mail ou WhatsApp e autoriza o contato. O CRM registra as respostas, a origem e o agendamento. Se a campanha tiver planos cadastrados, após a reserva o visitante pode consultar e aceitar sua proposta.
 
 A API aplica a migration `023_public_campaign_capture.sql` na inicialização. Para homologar, abra um link de Stories em uma sessão anônima, complete o diagnóstico, autorize um contato de teste e reserve uma vaga. Confira a atividade e a tarefa no CRM, e atualize o funil por origem para conferir a visita, o diagnóstico, a demonstração e o aceite.
+
+## Estúdio de vídeo, calendário e follow-up
+
+- Em **Conteúdo → Editor de vídeo**, importe um MP4 de até 64 MB. Informe o segundo inicial e a duração máxima do clipe e selecione 9:16 para Instagram ou TikTok, ou 16:9 para o site.
+- Cole uma legenda SRT com tempos relativos ao clipe ou gere as marcações a partir das cenas do roteiro. Revise o MP4 exportado. O arquivo usa H.264, com áudio AAC quando há uma faixa de áudio na origem.
+- Com `PUBLIC_API_URL` configurada em HTTPS, use **Usar em um Reel** para carregar o clipe vertical no formulário de publicação do Instagram. Selecione a conta e publique ou agende. Para TikTok e sites, use o MP4 exportado.
+- A aba **Calendário editorial** filtra os agendamentos por mês no horário local e mostra os totais de agendamentos, publicações confirmadas e erros.
+- As exportações ficam no volume `content_media`, no diretório `videos/<tenant>`. O arquivo exportado fica acessível a quem tiver o link, para reprodução e publicação. Inclua o volume no backup e reserve espaço para os vídeos.
+- A migration `024` atualiza a data do próximo follow-up para o primeiro vencimento pendente. Tarefas criadas pela interface, pelas campanhas e pelas automações atualizam a data do lead pela mesma regra.
+- Use **Configurações → Integrações e primeiros passos** para acessar as contas do Instagram, os provedores de IA, as campanhas e o estúdio.
