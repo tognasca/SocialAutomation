@@ -89,6 +89,24 @@ public sealed class InstagramPostgresTests
             var leadId = await connection.ExecuteScalarAsync<Guid>(
                 "INSERT INTO leads (tenant_id, instagram_account_id, name, instagram_user_id) VALUES (@tenantId, @accountId, 'Lead', 'recipient') RETURNING id",
                 new { tenantId, accountId });
+            DateTime? followUp() => connection.QuerySingle<DateTime?>(
+                "SELECT next_follow_up_at FROM leads WHERE tenant_id = @tenantId AND id = @leadId", new { tenantId, leadId });
+            var firstDue = new DateTime(2030, 1, 1, 10, 0, 0, DateTimeKind.Utc);
+            var secondDue = firstDue.AddDays(1);
+            const string insertTask = """
+                INSERT INTO crm_tasks (tenant_id, lead_id, title, due_date)
+                VALUES (@tenantId, @leadId, 'Follow-up', @dueDate) RETURNING id
+                """;
+            var nextTask = await connection.ExecuteScalarAsync<Guid>(insertTask, new { tenantId, leadId, dueDate = secondDue });
+            var firstTask = await connection.ExecuteScalarAsync<Guid>(insertTask, new { tenantId, leadId, dueDate = firstDue });
+            var tasks = new CrmTaskRepository(factory);
+            Assert.Equal(firstDue, followUp());
+            await tasks.CompleteTaskAsync(firstTask, tenantId);
+            Assert.Equal(secondDue, followUp());
+            await tasks.DeleteAsync(nextTask, tenantId);
+            Assert.Null(followUp());
+            await tasks.DeleteAsync(firstTask, tenantId);
+
             var conversationId = await connection.ExecuteScalarAsync<Guid>(
                 """
                 INSERT INTO conversations (tenant_id, lead_id, instagram_account_id)

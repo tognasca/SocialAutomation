@@ -84,12 +84,6 @@ public class CrmTaskService
 
         await _taskRepository.CreateAsync(task, ct);
 
-        // Atualizar data do próximo follow-up no lead
-        if (!lead.NextFollowUpAt.HasValue || task.DueDate < lead.NextFollowUpAt.Value)
-        {
-            await _leadRepository.UpdateNextFollowUpAsync(lead.Id, _tenantContext.TenantId, task.DueDate, ct);
-        }
-
         await _activityRepository.CreateAsync(new LeadActivity
         {
             Id = Guid.NewGuid(),
