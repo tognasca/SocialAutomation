@@ -61,6 +61,21 @@ public class ContentController : ControllerBase
         return Ok(new { success = true, data = result.Data });
     }
 
+    [HttpPut("{id:guid}/schedule")]
+    [RequirePermission("content.publish")]
+    public async Task<IActionResult> ChangeSchedule(Guid id, [FromBody] ChangeScheduleRequest request, CancellationToken ct)
+    {
+        if (request.Cancel == request.ScheduledAt.HasValue)
+            return BadRequest(new { error = "Escolha cancelar ou informe a nova data do agendamento." });
+
+        if (!await _contentService.TryChangeScheduleAsync(id, request.ScheduledAt, ct))
+            return Conflict(new { error = "O agendamento está indisponível ou a nova data já passou." });
+
+        return Ok(new { success = true });
+    }
+
+    public sealed record ChangeScheduleRequest(bool Cancel, DateTimeOffset? ScheduledAt);
+
     [HttpDelete("{id:guid}")]
     [RequirePermission("content.create")]
     public async Task<IActionResult> Delete(Guid id, CancellationToken ct)

@@ -15,6 +15,7 @@ public interface IContentRepository
     Task SaveReelScenesAsync(Guid contentItemId, Guid tenantId, IEnumerable<ReelScene> scenes, CancellationToken ct = default);
     Task<IEnumerable<ReelScene>> GetScenesByContentIdAsync(Guid contentItemId, CancellationToken ct = default);
 
+    Task<bool> TryChangeScheduleAsync(Guid id, Guid tenantId, DateTime? scheduledAt, CancellationToken ct);
     Task<bool> TryClaimPublicationAsync(Guid id, Guid tenantId, CancellationToken ct);
 
     // Worker queries

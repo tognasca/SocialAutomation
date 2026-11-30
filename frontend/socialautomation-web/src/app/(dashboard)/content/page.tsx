@@ -9,6 +9,8 @@ import { isAxiosError } from 'axios'
 import type { InstagramAccount } from '@/types/instagram'
 import type { ContentItem, GeneratedAiContent } from '@/types/content'
 import { FileText, Sparkles, Calendar, Clock } from 'lucide-react'
+import { useAuthStore } from '@/stores/authStore'
+import { ScheduleActions } from './schedule-actions'
 import { VideoEditor } from './video-editor'
 import { ArtworkEditor } from './artwork-editor'
 import { createJpeg, type Brand, type Slide } from './artwork'
@@ -17,6 +19,7 @@ type CaptureCampaign = { id: string; name: string; publicCaptureEnabled: boolean
 const defaultBrand: Brand = { name: '', background: '#17243a', foreground: '#f8eedc', template: 'editorial' }
 
 export default function ContentPage() {
+  const canManageSchedule = useAuthStore(state => state.user?.permissions.includes('content.publish') || state.user?.roles.includes('SuperAdmin'))
   const [items, setItems] = useState<ContentItem[]>([])
   const [month, setMonth] = useState(() => {
     const now = new Date()
@@ -308,7 +311,8 @@ export default function ContentPage() {
               <p className="text-sm text-muted-foreground">
                 {calendarItems.filter(item => item.status === 'Agendado').length} agendadas ·{' '}
                 {calendarItems.filter(item => item.status === 'Publicado').length} publicadas ·{' '}
-                {calendarItems.filter(item => item.status === 'Erro').length} com erro
+                {calendarItems.filter(item => item.status === 'Erro').length} com erro ·{' '}
+                {calendarItems.filter(item => item.status === 'Cancelado').length} canceladas
               </p>
             </div>}
             {visibleItems.map((item) => (
@@ -326,6 +330,8 @@ export default function ContentPage() {
                     <Clock className="h-3 w-3" />
                     {item.scheduledAt ? `Agendado: ${new Date(item.scheduledAt).toLocaleString('pt-BR')}` : 'Rascunho'}
                   </div>
+                  {canManageSchedule && item.status === 'Agendado' && <ScheduleActions id={item.id}
+                    onChanged={() => void loadContent().catch(() => setError('Agendamento alterado. Atualize a lista.'))} />}
                 </div>
 
                 <div>

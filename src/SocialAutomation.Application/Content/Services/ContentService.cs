@@ -97,6 +97,12 @@ public class ContentService
         return Result.Ok(item.Id);
     }
 
+    public async Task<bool> TryChangeScheduleAsync(Guid id, DateTimeOffset? scheduledAt, CancellationToken ct)
+    {
+        return await _contentRepository.TryChangeScheduleAsync(
+            id, _tenantContext.TenantId, scheduledAt?.UtcDateTime, ct);
+    }
+
     public async Task<Result> DeleteAsync(Guid id, CancellationToken ct = default)
     {
         await _contentRepository.DeleteAsync(id, _tenantContext.TenantId, ct);

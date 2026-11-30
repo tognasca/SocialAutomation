@@ -149,6 +149,19 @@ public class ContentRepository : IContentRepository
             new { ContentItemId = contentItemId });
     }
 
+    public async Task<bool> TryChangeScheduleAsync(Guid id, Guid tenantId, DateTime? scheduledAt, CancellationToken ct)
+    {
+        using var connection = _connectionFactory.CreateConnection();
+        return await connection.ExecuteAsync(new CommandDefinition(
+            """
+            UPDATE content_items
+            SET status = @Status, scheduled_at = COALESCE(@ScheduledAt, scheduled_at), updated_at = NOW()
+            WHERE id = @Id AND tenant_id = @TenantId AND status = 'Agendado'
+              AND (CAST(@ScheduledAt AS timestamptz) IS NULL OR @ScheduledAt > NOW())
+            """, new { Id = id, TenantId = tenantId, ScheduledAt = scheduledAt,
+                Status = scheduledAt.HasValue ? "Agendado" : "Cancelado" }, cancellationToken: ct)) == 1;
+    }
+
     public async Task<bool> TryClaimPublicationAsync(Guid id, Guid tenantId, CancellationToken ct)
     {
         using var connection = _connectionFactory.CreateConnection();

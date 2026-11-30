@@ -1,4 +1,10 @@
 using Dapper;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using SocialAutomation.Api.Controllers;
+using SocialAutomation.Application.Common.Interfaces;
+using SocialAutomation.Domain.Models;
+using System.Text;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
@@ -35,6 +41,35 @@ public sealed class InstagramPostgresTests
             using var connection = factory.CreateConnection();
             var tenantId = await connection.ExecuteScalarAsync<Guid>(
                 "INSERT INTO tenants (name, slug) VALUES ('Test', 'test') RETURNING id");
+            var alternateTenant = await connection.ExecuteScalarAsync<Guid>(
+                "INSERT INTO tenants (name, slug) VALUES ('Other', 'other') RETURNING id");
+            var importUser = await connection.ExecuteScalarAsync<Guid>(
+                "INSERT INTO users (tenant_id, name, email, password_hash) VALUES (@tenantId, 'Importer', 'user@test.local', 'test') RETURNING id", new { tenantId });
+            var otherUser = await connection.ExecuteScalarAsync<Guid>(
+                "INSERT INTO users (tenant_id, name, email, password_hash) VALUES (@alternateTenant, 'Importer', 'user@test.local', 'test') RETURNING id", new { alternateTenant });
+            var leadRepository = new LeadRepository(factory);
+            var importer = new LeadImportController(leadRepository, new ImportTenant(tenantId, importUser));
+            const string header = "nome;email;telefone;empresa";
+            var invalidImport = CsvFile($"{header}\nValido;primeiro@test.local;;\nInvalido;;;\n");
+            Assert.IsType<BadRequestObjectResult>(await importer.Import(invalidImport, "Formulário de teste", "consentimento", default));
+            Assert.Equal(0, await connection.ExecuteScalarAsync<int>(
+                "SELECT count(*) FROM leads WHERE tenant_id = @tenantId", new { tenantId }));
+            var file = CsvFile($"{header}\n\"Contato; com aspas\";IMPORT@test.local;+55 (11) 99999-0000;Empresa\n");
+            Assert.IsType<OkObjectResult>(await importer.Import(file, "Formulário de teste", "consentimento", default));
+            LeadImportContact[] contacts = [new("Lead duplicado", "import@test.local", null, null),
+                new("Mesmo telefone", null, "5511999990000", null), new("Outro lead", "outro@test.local", null, null)];
+            var repeated = await Task.WhenAll(Enumerable.Range(0, 3).Select(_ =>
+                leadRepository.ImportAsync(tenantId, importUser, "Formulário de teste", "consentimento", contacts, default)));
+            Assert.Equal(1, repeated.Sum(result => result.Imported));
+            Assert.Equal(8, repeated.Sum(result => result.Duplicates));
+            Assert.Equal(3, (await leadRepository.ImportAsync(alternateTenant, otherUser,
+                "Outro formulário", "contrato", contacts, default)).Imported);
+            Assert.Equal(2, await connection.ExecuteScalarAsync<int>(
+                """
+                SELECT count(*) FROM lead_activities
+                WHERE tenant_id = @tenantId AND metadata->>'declaredLegalBasis' = 'consentimento'
+                  AND description = 'Formulário de teste'
+                """, new { tenantId }));
             var logs = new AiMessageLogRepository(factory);
             await logs.CreateAsync(new AiMessageLog
             {
@@ -80,9 +115,26 @@ public sealed class InstagramPostgresTests
                 Title = "Post", Status = "Agendado", ScheduledAt = DateTime.UtcNow.AddMinutes(-1),
                 MediaUrls = ["https://example.test/post.jpg"], CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow
             });
+            var future = DateTime.UtcNow.AddHours(1);
+            Assert.False(await content.TryChangeScheduleAsync(contentId, alternateTenant, null, default));
+            Assert.True(await content.TryChangeScheduleAsync(contentId, tenantId, future, default));
+            Assert.False(await content.TryClaimPublicationAsync(contentId, tenantId, default));
+
+            var cancelledId = await content.CreateAsync(new ContentItem
+            {
+                Id = Guid.NewGuid(), TenantId = tenantId, InstagramAccountId = accountId, Title = "Cancel test",
+                Status = "Agendado", ScheduledAt = future, CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow
+            });
+            Assert.True(await content.TryChangeScheduleAsync(cancelledId, tenantId, null, default));
+            Assert.Equal("Cancelado", (await content.GetByIdAsync(cancelledId, tenantId))?.Status);
+            Assert.False(await content.TryClaimPublicationAsync(cancelledId, tenantId, default));
+
+            await connection.ExecuteAsync("UPDATE content_items SET scheduled_at = now() WHERE id = @contentId",
+                new { contentId });
             var publicationClaims = await Task.WhenAll(Enumerable.Range(0, 5)
                 .Select(_ => content.TryClaimPublicationAsync(contentId, tenantId, default)));
             Assert.Single(publicationClaims, value => value);
+            Assert.False(await content.TryChangeScheduleAsync(contentId, tenantId, null, default));
             await content.UpdateStatusAsync(contentId, tenantId, "Publicado", "confirmed-meta-id");
             Assert.Equal("confirmed-meta-id", (await content.GetByIdAsync(contentId, tenantId))?.InstagramPublicationId);
 
@@ -248,4 +300,18 @@ public sealed class InstagramPostgresTests
                 Skip = "Defina SOCIALAUTOMATION_TEST_POSTGRES para validar com PostgreSQL isolado.";
         }
     }
+    private static IFormFile CsvFile(string text)
+    {
+        var stream = new MemoryStream(Encoding.UTF8.GetBytes(text));
+        return new FormFile(stream, 0, stream.Length, "file", "leads.csv");
+    }
+
+    private sealed class ImportTenant(Guid tenantId, Guid userId) : ITenantContext
+    {
+        public Guid TenantId { get; private set; } = tenantId;
+        public Guid UserId { get; private set; } = userId;
+
+        public void Set(Guid tenant, Guid user) => (TenantId, UserId) = (tenant, user);
+    }
+
 }
