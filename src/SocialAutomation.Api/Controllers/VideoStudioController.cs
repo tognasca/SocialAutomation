@@ -26,21 +26,21 @@ public sealed class VideoStudioController(
     [RequestSizeLimit(MaximumBytes + 65536)]
     public async Task<IActionResult> Render(
         IFormFile file, [FromForm] int startSeconds, [FromForm] int durationSeconds,
-        [FromForm] string? subtitles, [FromForm] string format, CancellationToken ct)
+        [FromForm] string? subtitles, [FromForm] string format, [FromForm] bool normalizeAudio, CancellationToken ct)
     {
         var tenantId = tenant.TenantId;
         if (tenantId == Guid.Empty) return Forbid();
 
         if (startSeconds is < 0 or > 3600 || durationSeconds is < 1 or > 90 ||
-            format is not ("vertical" or "landscape") || subtitles?.Length > 16000 ||
+            format is not ("vertical" or "landscape" or "square" or "portrait") || subtitles?.Length > 16000 ||
             file.Length is < 12 or > MaximumBytes)
-            return BadRequest(new { error = "Use um vídeo MP4 de até 64 MB, um corte de 1 a 90 segundos e legendas SRT de até 16 mil caracteres." });
+            return BadRequest(new { error = "Use um vídeo MP4 ou MOV de até 64 MB, um corte de 1 a 90 segundos e legendas SRT de até 16 mil caracteres." });
 
         await using var input = file.OpenReadStream();
         var header = new byte[12];
         await input.ReadExactlyAsync(header, ct);
         if (!header.AsSpan(4, 4).SequenceEqual("ftyp"u8))
-            return BadRequest(new { error = "Selecione um arquivo MP4." });
+            return BadRequest(new { error = "Selecione um arquivo MP4 ou MOV compatível." });
 
         if (!await RenderSlots.WaitAsync(0, ct))
             return StatusCode(429, new { error = "O estúdio está ocupado. Tente novamente em instantes." });
@@ -56,7 +56,13 @@ public sealed class VideoStudioController(
                 await input.CopyToAsync(source, ct);
             }
 
-            var (width, height) = format == "vertical" ? (720, 1280) : (1280, 720);
+            var (width, height) = format switch
+            {
+                "vertical" => (720, 1280),
+                "square" => (720, 720),
+                "portrait" => (720, 900),
+                _ => (1280, 720)
+            };
             var filters = $"scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30";
             if (!string.IsNullOrWhiteSpace(subtitles))
             {
@@ -79,10 +85,16 @@ public sealed class VideoStudioController(
                 "-t", durationSeconds.ToString(CultureInfo.InvariantCulture), "-map", "0:v:0", "-map", "0:a:0?",
                 "-map_metadata", "-1", "-map_chapters", "-1", "-vf", filters,
                 "-c:v", "libx264", "-threads", "2", "-preset", "veryfast", "-pix_fmt", "yuv420p",
-                "-c:a", "aac", "-movflags", "+faststart", "output.mp4"
+                "-c:a", "aac", "-movflags", "+faststart"
             ];
             foreach (var argument in arguments)
                 startInfo.ArgumentList.Add(argument);
+            if (normalizeAudio)
+            {
+                startInfo.ArgumentList.Add("-af");
+                startInfo.ArgumentList.Add("loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000");
+            }
+            startInfo.ArgumentList.Add("output.mp4");
 
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(TimeSpan.FromSeconds(90));

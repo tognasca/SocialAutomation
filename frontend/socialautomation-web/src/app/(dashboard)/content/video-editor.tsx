@@ -31,9 +31,10 @@ export function VideoEditor({ scenes, onUseInReel }: { scenes: ReelScene[]; onUs
     event.preventDefault()
     const data = new FormData(event.currentTarget)
     if ((data.get('file') as File).size > 64 * 1024 * 1024) {
-      setError('Selecione um arquivo MP4 de até 64 MB.')
+      setError('Selecione um arquivo MP4 ou MOV de até 64 MB.')
       return
     }
+    data.set('normalizeAudio', String(data.has('normalizeAudio')))
     setError('')
     setRendering(true)
     try {
@@ -55,8 +56,8 @@ export function VideoEditor({ scenes, onUseInReel }: { scenes: ReelScene[]; onUs
       <h2 className="font-semibold">Editor de vídeo</h2>
       <form onSubmit={render}>
         <fieldset disabled={rendering} className="space-y-3">
-          <label className="block">Arquivo MP4
-            <Input type="file" name="file" accept="video/mp4,.mp4" required />
+          <label className="block">Arquivo MP4 ou MOV
+            <Input type="file" name="file" accept="video/mp4,video/quicktime,.mp4,.mov" required />
           </label>
           <div className="grid grid-cols-2 gap-3">
             <label>Início do corte (s)
@@ -69,8 +70,14 @@ export function VideoEditor({ scenes, onUseInReel }: { scenes: ReelScene[]; onUs
           <label className="block">Formato
             <select name="format" className="block w-full rounded border p-2">
               <option value="vertical">Vertical · Instagram e TikTok</option>
-              <option value="landscape">Horizontal · Site</option>
+              <option value="landscape">16:9 · Site</option>
+              <option value="square">1:1 · Feed quadrado</option>
+              <option value="portrait">4:5 · Feed vertical</option>
             </select>
+          </label>
+          <label className="flex items-center gap-2">
+            <input name="normalizeAudio" type="checkbox" />
+            Normalizar volume do áudio
           </label>
           <label className="block">Legendas SRT (opcional, tempo relativo ao corte)
             <textarea name="subtitles" className="block min-h-24 w-full rounded border p-2" maxLength={16000}
