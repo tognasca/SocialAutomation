@@ -9,8 +9,11 @@ import api from '@/lib/api'
 import type { Lead, Tag } from '@/types/crm'
 import { Users, Plus, Search, Instagram, TrendingUp, Calendar, ChevronRight } from 'lucide-react'
 import Link from 'next/link'
+import { useAuthStore } from '@/stores/authStore'
+import { LeadImport } from './lead-import'
 
 export default function LeadsPage() {
+  const canImport = useAuthStore(state => state.user?.permissions.includes('leads.create') || state.user?.roles.includes('SuperAdmin'))
   const [leads, setLeads] = useState<Lead[]>([])
   const [tags, setTags] = useState<Tag[]>([])
   const [search, setSearch] = useState('')
@@ -110,6 +113,8 @@ export default function LeadsPage() {
           </Button>
         </div>
       </div>
+
+      {canImport && <LeadImport onImported={() => void loadLeads()} />}
 
       <div className="flex gap-3">
         <div className="relative flex-1">

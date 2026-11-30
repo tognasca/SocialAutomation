@@ -5,7 +5,7 @@ using SocialAutomation.Domain.Interfaces.Repositories;
 
 namespace SocialAutomation.Infrastructure.Database.Repositories;
 
-public class LeadRepository : ILeadRepository
+public partial class LeadRepository : ILeadRepository
 {
     private readonly DbConnectionFactory _connectionFactory;
 
