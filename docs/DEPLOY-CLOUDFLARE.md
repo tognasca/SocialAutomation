@@ -107,3 +107,42 @@ A API aplica a migration `023_public_campaign_capture.sql` na inicialização. P
 - As exportações ficam no volume `content_media`, no diretório `videos/<tenant>`. O arquivo exportado fica acessível a quem tiver o link, para reprodução e publicação. Inclua o volume no backup e reserve espaço para os vídeos.
 - A migration `024` atualiza a data do próximo follow-up para o primeiro vencimento pendente. Tarefas criadas pela interface, pelas campanhas e pelas automações atualizam a data do lead pela mesma regra.
 - Use **Configurações → Integrações e primeiros passos** para acessar as contas do Instagram, os provedores de IA, as campanhas e o estúdio.
+
+## Importação de leads e gestão das publicações
+
+- Em **CRM → Leads → Importar leads de CSV**, baixe o modelo. Use CSV UTF-8 com ponto e vírgula e as colunas `nome;email;telefone;empresa`. É possível preparar a planilha no Excel e exportar em CSV.
+- Informe a origem e a base legal declarada. Cada linha deve ter um nome e pelo menos um e-mail ou telefone válido. O limite é 500 contatos e 512 KB por arquivo. Se uma linha for inválida, corrija o arquivo e envie novamente. Os contatos duplicados por e-mail ou telefone normalizado dentro da empresa são ignorados. A importação não inicia mensagens. Consulte a atividade **Lead importado** para verificar a origem.
+- A API expõe `GET /api/leads/import/template` e `POST /api/leads/import`. Envie `file`, `origin` e `legalBasis` como multipart. As duas rotas exigem `leads.create`. A migration `025` cria os índices de busca por e-mail e telefone normalizados.
+- Em **Conteúdo**, abra **Gerenciar agendamento** para reagendar ou cancelar uma publicação ainda na fila. Se o worker já tiver assumido a publicação, a operação é recusada. O calendário conserva a data original do item cancelado. A API `PUT /api/content/{id}/schedule` exige `content.publish` e aceita `{ "cancel": true }` ou `{ "scheduledAt": "<data e hora ISO 8601 com fuso>" }`.
+- O editor também aceita MOV com cabeçalho compatível, exporta vídeos 1:1 e 4:5 para feed e oferece normalização de volume. O resultado usa MP4. A marcação **Normalizar volume do áudio** funciona quando existe uma faixa de áudio.
+
+## Backup, atualização e rollback desta versão
+
+A partir do checkout de produção, registre a revisão atual e faça o backup antes de atualizar. Use o mesmo arquivo Compose e o mesmo projeto da instância em execução.
+
+```powershell
+$previousRevision = (git rev-parse HEAD).Trim()
+$stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+
+docker compose --env-file .env -f docker-compose.prod.yml exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc -f /tmp/sa-pre-update.dump'
+docker compose --env-file .env -f docker-compose.prod.yml exec -T postgres pg_restore -l /tmp/sa-pre-update.dump
+docker compose --env-file .env -f docker-compose.prod.yml cp 'postgres:/tmp/sa-pre-update.dump' ".\sa-db-$stamp.dump"
+docker compose --env-file .env -f docker-compose.prod.yml cp 'api:/data/content-media/.' ".\sa-media-$stamp"
+
+git switch master
+git pull --ff-only origin master
+docker compose --env-file .env -f docker-compose.prod.yml config --quiet
+docker compose --env-file .env -f docker-compose.prod.yml up -d --build api worker frontend
+docker compose --env-file .env -f docker-compose.prod.yml logs --tail=100 api worker frontend
+curl.exe --fail http://localhost:5010/health/ready
+```
+
+Confira que cada comando foi concluído e que a cópia do banco e da mídia está disponível antes de iniciar a atualização. Se precisar reverter o código, execute o seguinte no mesmo checkout e mantenha os volumes.
+
+```powershell
+git switch --detach $previousRevision
+docker compose --env-file .env -f docker-compose.prod.yml up -d --build api worker frontend
+curl.exe --fail http://localhost:5010/health/ready
+```
+
+A migration `025` é aditiva e pode ficar aplicada durante o rollback do código. Uma restauração de dados deve ser tratada separadamente, pois pode substituir dados gravados após o backup.
