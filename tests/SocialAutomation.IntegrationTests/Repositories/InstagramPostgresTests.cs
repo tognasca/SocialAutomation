@@ -70,6 +70,44 @@ public sealed class InstagramPostgresTests
                 WHERE tenant_id = @tenantId AND metadata->>'declaredLegalBasis' = 'consentimento'
                   AND description = 'Formulário de teste'
                 """, new { tenantId }));
+            var directory = new CompanyProspectsController(factory, new ImportTenant(tenantId, importUser), leadRepository);
+            var otherDirectory = new CompanyProspectsController(factory, new ImportTenant(alternateTenant, otherUser), leadRepository);
+            const string companyHeader = "cnpj;empresa;uf;cidade;bairro;cep;cnae;atividade;situacao;matriz;telefone;email";
+            const string company = "12345678000191;Clínica Teste;SP;Campinas;Centro;13010000;8630504;Odontologia;Ativa;sim;11999991111;clinica@test.local";
+            const string branch = "12345678000272;=SOMA(1);SP;Campinas;Centro;13010001;8630504;Odontologia;Ativa;nao;;";
+            Assert.IsType<BadRequestObjectResult>(await directory.LoadDirectory(
+                CsvFile(companyHeader + "\n" + company + "\ninvalid"), "Base de teste", default));
+            Assert.Equal(0, await connection.ExecuteScalarAsync<int>("SELECT count(*) FROM company_prospects"));
+            Assert.IsType<OkObjectResult>(await directory.LoadDirectory(
+                CsvFile(companyHeader + "\n" + company + "\n" + branch), "Base de teste", default));
+            var filters = new CompanyProspectsController.SearchFilters
+            {
+                State = "sp", City = "campinas", District = "Centro", PostalCode = "1301",
+                Cnae = "8630", Status = "ativa", Headquarters = true, Term = "odonto"
+            };
+            static System.Text.Json.JsonElement ResponseData(IActionResult response) =>
+                System.Text.Json.JsonSerializer.SerializeToElement(Assert.IsType<OkObjectResult>(response).Value)
+                    .GetProperty("data");
+            var found = ResponseData(await directory.Search(filters, default));
+            Assert.Equal(1, found.GetProperty("total").GetInt32());
+            Assert.Equal("12345678000191", found.GetProperty("items")[0].GetProperty("Cnpj").GetString());
+            Assert.Equal(0, ResponseData(await otherDirectory.Search(filters, default)).GetProperty("total").GetInt32());
+
+            var selection = new CompanyProspectsController.Selection(["12345678000191", "12345678000272"]);
+            var export = Assert.IsType<FileContentResult>(await directory.Export(selection, default));
+            Assert.Contains("'=SOMA(1)", Encoding.UTF8.GetString(export.FileContents));
+            var otherExport = Assert.IsType<FileContentResult>(await otherDirectory.Export(selection, default));
+            Assert.DoesNotContain("clinica@test.local", Encoding.UTF8.GetString(otherExport.FileContents));
+
+            var leadSelection = new CompanyProspectsController.LeadSelection(selection.Cnpjs, "contrato");
+            var converted = ResponseData(await directory.SaveLeads(leadSelection, default));
+            Assert.Equal(1, converted.GetProperty("Imported").GetInt32());
+            Assert.Equal(1, converted.GetProperty("skipped").GetInt32());
+            Assert.Equal(1, ResponseData(await directory.SaveLeads(leadSelection, default)).GetProperty("Duplicates").GetInt32());
+            Assert.Equal(1, await connection.ExecuteScalarAsync<int>(
+                "SELECT count(*) FROM lead_activities WHERE tenant_id = @tenantId AND metadata->>'cnpj' = '12345678000191'",
+                new { tenantId }));
+
             var logs = new AiMessageLogRepository(factory);
             await logs.CreateAsync(new AiMessageLog
             {

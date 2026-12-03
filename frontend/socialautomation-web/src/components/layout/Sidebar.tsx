@@ -20,6 +20,7 @@ import {
 const menuItems = [
   { label: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
   { label: 'CRM', href: '/crm/leads', icon: Users, disabled: false }, // <-- Habilitado
+  { label: 'Prospecção B2B', href: '/prospecting', icon: Users, disabled: false },
   { label: 'Inbox', href: '/inbox', icon: MessageSquare, disabled: false }, // <-- Habilitado { label: 'Automação', href: '/automation', icon: Zap, disabled: true },
   { label: 'Conteúdo', href: '/content', icon: FileText, disabled: false }, // <-- Habilitado
   { label: 'IA', href: '/ai', icon: Bot, disabled: false },// <-- Habilitado

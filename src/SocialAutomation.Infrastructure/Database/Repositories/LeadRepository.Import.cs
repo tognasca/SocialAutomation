@@ -19,25 +19,29 @@ public partial class LeadRepository
         const string insert = """
             WITH imported AS (
                 INSERT INTO leads (tenant_id, name, email, phone, company, source)
-                SELECT @tenantId, @Name, @Email, @Phone, @Company, 'CSV'
+                SELECT @tenantId, @Name, @Email, @Phone, @Company, CASE WHEN @Cnpj IS NULL THEN 'CSV' ELSE 'Prospecção B2B' END
                 WHERE NOT EXISTS (
                     SELECT 1 FROM leads WHERE tenant_id = @tenantId AND (
                         (@Email IS NOT NULL AND email IS NOT NULL AND lower(btrim(email)) = @Email) OR
                         (@Phone IS NOT NULL AND phone IS NOT NULL AND regexp_replace(phone, '[^0-9]', '', 'g') = @Phone)
                     )
                 )
+                AND NOT EXISTS (
+                    SELECT 1 FROM lead_activities
+                    WHERE tenant_id = @tenantId AND type = 'lead_imported' AND metadata->>'cnpj' = @Cnpj
+                )
                 RETURNING id
             )
             INSERT INTO lead_activities (tenant_id, lead_id, user_id, type, title, description, metadata)
             SELECT @tenantId, id, @userId, 'lead_imported', 'Lead importado', @origin,
-                jsonb_build_object('declaredLegalBasis', CAST(@legalBasis AS text))
+                jsonb_strip_nulls(jsonb_build_object('declaredLegalBasis', CAST(@legalBasis AS text), 'cnpj', CAST(@Cnpj AS text)))
             FROM imported
             """;
         var imported = 0;
         foreach (var contact in contacts)
         {
             imported += await connection.ExecuteAsync(new CommandDefinition(insert,
-                new { tenantId, userId, origin, legalBasis, contact.Name, contact.Email, contact.Phone, contact.Company },
+                new { tenantId, userId, Origin = contact.Origin ?? origin, legalBasis, contact.Name, contact.Email, contact.Phone, contact.Company, contact.Cnpj },
                 transaction, cancellationToken: ct));
         }
 

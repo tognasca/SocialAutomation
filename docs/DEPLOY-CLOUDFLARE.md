@@ -146,3 +146,11 @@ curl.exe --fail http://localhost:5010/health/ready
 ```
 
 A migration `025` é aditiva e pode ficar aplicada durante o rollback do código. Uma restauração de dados deve ser tratada separadamente, pois pode substituir dados gravados após o backup.
+
+## Prospecção B2B
+
+Abra **Prospecção B2B → Carregar base empresarial**, baixe o modelo e carregue um CSV UTF-8 separado por ponto e vírgula com uma fonte autorizada. O arquivo pode conter até 10 mil linhas e 5 MB. Novos arquivos atualizam os CNPJs já carregados na mesma empresa. A base começa vazia.
+
+Pesquise por UF, cidade, bairro, prefixo do CEP, CNAE principal, nome ou atividade, situação cadastral e matriz. Marque até 500 empresas e exporte apenas essa seleção para CSV ou adicione os contatos selecionados ao CRM. O CRM exige a base legal declarada, registra origem e CNPJ na atividade do lead e ignora empresas sem telefone ou e-mail. Nenhuma mensagem é iniciada pela importação.
+
+A migration `026_company_prospects.sql` cria o diretório isolado por empresa. Rotas em `/api/prospecting/companies`: pesquisa (`GET`), modelo (`GET /template`), carga (`POST /directory`), exportação (`POST /export`) e inclusão no CRM (`POST /leads`). As rotas usam as permissões existentes `leads.read` e `leads.create`. Nenhuma configuração de ambiente nova é necessária para o CSV.
