@@ -88,6 +88,10 @@ export default function SettingsPage() {
           <CardTitle>Integrações e primeiros passos</CardTitle>
         </CardHeader>
         <CardContent className="grid gap-3 sm:grid-cols-2">
+          <Link href="/prospecting/automation#integration" className="rounded-md border p-4 hover:bg-muted">
+            <span className="block font-medium">Casa dos Dados</span>
+            <span className="text-sm text-muted-foreground">Configure a busca empresarial e as campanhas recorrentes.</span>
+          </Link>
           <Link href="/instagram" className="rounded-md border p-4 hover:bg-muted">
             <span className="block font-medium">Instagram</span>
             <span className="text-sm text-muted-foreground">Conecte as contas da empresa e gerencie a publicação e o atendimento.</span>

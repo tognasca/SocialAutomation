@@ -29,6 +29,7 @@ builder.Services.AddHostedService<SocialAutomation.Worker.Workers.HealthCheckWor
 builder.Services.AddHostedService<SocialAutomation.Worker.Workers.InstagramWebhookWorker>();
 builder.Services.AddScoped<SocialAutomation.Application.Content.Services.ContentService>();
 builder.Services.AddHostedService<SocialAutomation.Worker.Workers.ContentPublisherWorker>();
+builder.Services.AddHostedService<SocialAutomation.Worker.Workers.ProspectingWorker>();
 
 var host = builder.Build();
 

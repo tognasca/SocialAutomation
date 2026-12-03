@@ -1,3 +1,4 @@
+using SocialAutomation.Infrastructure.Prospecting;
 using Dapper;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -108,6 +109,39 @@ public sealed class InstagramPostgresTests
                 "SELECT count(*) FROM lead_activities WHERE tenant_id = @tenantId AND metadata->>'cnpj' = '12345678000191'",
                 new { tenantId }));
 
+            var prospectingConfig = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Prospecting:EncryptionKey"] = Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32))
+            }).Build();
+            var secrets = new ProspectingSecrets(prospectingConfig);
+            var automation = new ProspectingAutomationController(factory, new ImportTenant(tenantId, importUser), secrets);
+            var otherAutomation = new ProspectingAutomationController(factory, new ImportTenant(alternateTenant, otherUser), secrets);
+            Assert.IsType<NoContentResult>(await automation.SetIntegration(new("authorised-test-key"), default));
+            var protectedKey = await connection.ExecuteScalarAsync<string>(
+                "SELECT protected_key FROM prospecting_integrations WHERE tenant_id = @tenantId", new { tenantId });
+            Assert.NotEqual("authorised-test-key", protectedKey);
+            Assert.Throws<System.Security.Cryptography.AuthenticationTagMismatchException>(() => secrets.Unprotect(alternateTenant, protectedKey!));
+
+            var prospectingCampaign = ResponseData(await automation.Create(new("Teste B2B", "SP", "Cotia", "4520005", false, 10,
+                DateTimeOffset.UtcNow.AddHours(3), "Olá, {empresa}!"), default)).GetProperty("id").GetGuid();
+            Assert.IsType<NotFoundResult>(await otherAutomation.SetState(prospectingCampaign, new(true), default));
+            Assert.IsType<NoContentResult>(await automation.SetState(prospectingCampaign, new(true), default));
+            Assert.IsType<AcceptedResult>(await automation.RunNow(prospectingCampaign, default));
+            using var http = new HttpClient(new ProspectingTestHandler());
+            var job = new ProspectingJob(factory, new CasaDosDados(http), secrets, NullLogger<ProspectingJob>.Instance);
+            await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => job.RunNext(default)));
+            Assert.Equal(1, await connection.ExecuteScalarAsync<int>(
+                "SELECT count(*) FROM prospecting_runs WHERE campaign_id = @campaign AND status = 'Concluído' AND queued = 1", new { campaign = prospectingCampaign }));
+            Assert.IsType<ConflictObjectResult>(await automation.RunNow(prospectingCampaign, default));
+            Assert.Equal("Olá, Empresa de teste!", ResponseData(await automation.List(default)).GetProperty("review")[0].GetProperty("Draft").GetString());
+            Assert.IsType<NotFoundResult>(await otherAutomation.Review("98765432000100", new(true, "contrato"), default));
+            Assert.IsType<OkObjectResult>(await automation.Review("98765432000100", new(true, "contrato"), default));
+            Assert.IsType<NotFoundResult>(await automation.Review("98765432000100", new(true, "contrato"), default));
+            Assert.Equal(1, await connection.ExecuteScalarAsync<int>(
+                """
+                SELECT count(*) FROM crm_tasks t JOIN lead_activities a ON a.lead_id = t.lead_id AND a.tenant_id = t.tenant_id
+                WHERE t.tenant_id = @tenantId AND t.assigned_user_id = @importUser AND t.description LIKE '%Olá, Empresa de teste!%' AND a.metadata->>'cnpj' = '98765432000100'
+                """, new { tenantId, importUser }));
             var logs = new AiMessageLogRepository(factory);
             await logs.CreateAsync(new AiMessageLog
             {
@@ -133,17 +167,18 @@ public sealed class InstagramPostgresTests
             Assert.Null(await repository.GetByIdAsync(accountId, Guid.NewGuid()));
 
             var queue = new InstagramWebhookEventRepository(factory);
-            var item = new InstagramWebhookEvent
+            InstagramWebhookEvent NewWebhook() => new()
             {
                 Id = Guid.NewGuid(), TenantId = tenantId, InstagramAccountId = accountId, EventId = "stable",
                 EntryId = "instagram", ObjectType = "instagram", EventType = "meta.entry",
                 Payload = """{"id":"instagram"}""", Status = WebhookEventStatus.Received, CreatedAt = DateTime.UtcNow
             };
-            var inserts = await Task.WhenAll(Enumerable.Range(0, 5).Select(_ => queue.TryCreateAsync(item)));
+            var inserts = await Task.WhenAll(Enumerable.Range(0, 5).Select(_ => queue.TryCreateAsync(NewWebhook())));
             Assert.Single(inserts, value => value);
             var claims = await Task.WhenAll(Enumerable.Range(0, 5).Select(_ => queue.ClaimNextAsync()));
-            Assert.Equal(item.Id, Assert.Single(claims.OfType<InstagramWebhookEvent>()).Id);
-            await queue.UpdateStatusAsync(item.Id, WebhookEventStatus.Processed);
+            var claimedWebhook = Assert.Single(claims.OfType<InstagramWebhookEvent>());
+            Assert.Equal(await connection.ExecuteScalarAsync<Guid>("SELECT id FROM instagram_webhook_events WHERE event_id = 'stable'"), claimedWebhook.Id);
+            await queue.UpdateStatusAsync(claimedWebhook.Id, WebhookEventStatus.Processed);
             Assert.Null(await queue.ClaimNextAsync());
 
             var content = new ContentRepository(factory);
@@ -350,6 +385,24 @@ public sealed class InstagramPostgresTests
         public Guid UserId { get; private set; } = userId;
 
         public void Set(Guid tenant, Guid user) => (TenantId, UserId) = (tenant, user);
+    }
+
+    private sealed class ProspectingTestHandler : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Assert.Equal("https://api.casadosdados.com.br/v5/cnpj/pesquisa", request.RequestUri?.AbsoluteUri);
+            Assert.Equal("authorised-test-key", Assert.Single(request.Headers.GetValues("api-key")));
+            using var body = System.Text.Json.JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct));
+            Assert.Equal("4520005", body.RootElement.GetProperty("codigo_atividade_principal")[0].GetString());
+            return new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            {
+                Content = new StringContent("""
+                    {"total":1,"cnpjs":[{"cnpj":"98765432000100","razao_social":"Empresa de teste",
+                    "endereco":{"uf":"SP","municipio":"COTIA"},"situacao_cadastral":{"situacao_cadastral":"ATIVA"}}]}
+                    """, Encoding.UTF8, "application/json")
+            };
+        }
     }
 
 }

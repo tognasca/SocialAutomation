@@ -46,6 +46,10 @@ public static class DependencyInjection
         services.AddScoped<IAiMessageLogRepository, AiMessageLogRepository>();
 
         services.AddHttpClient<OpenAIProvider>();
+        services.AddSingleton<Prospecting.ProspectingSecrets>();
+        services.AddTransient<Prospecting.ProspectingJob>();
+        services.AddHttpClient<Prospecting.CasaDosDados>(client => { client.Timeout = TimeSpan.FromSeconds(25); client.MaxResponseContentBufferSize = 2 * 1024 * 1024; })
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).RemoveAllLoggers();
         services.AddScoped<IAIProvider>(sp => sp.GetRequiredService<OpenAIProvider>());
         services.AddHttpClient<OllamaProvider>(client => client.Timeout = TimeSpan.FromMinutes(2))
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });

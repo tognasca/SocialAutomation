@@ -43,6 +43,7 @@ services:
     ports:
       - "5010:8080"
     environment:
+      Prospecting__EncryptionKey: "${PROSPECTING_ENCRYPTION_KEY:-}"
       App__PublicApiUrl: "${PUBLIC_API_URL:-https://api-socialautomation.ademartognasca.com.br}"
       ContentMedia__Directory: "/data/content-media"
       AI__Ollama__BaseUrl: "${OLLAMA_BASE_URL:-http://host.docker.internal:11434}"
@@ -75,6 +76,7 @@ services:
     container_name: sa-worker
     restart: unless-stopped
     environment:
+      Prospecting__EncryptionKey: "${PROSPECTING_ENCRYPTION_KEY:-}"
       AI__Ollama__BaseUrl: "${OLLAMA_BASE_URL:-http://host.docker.internal:11434}"
       AI__ApiKey: "${OPENAI_API_KEY:-}"
       ASPNETCORE_ENVIRONMENT: Development

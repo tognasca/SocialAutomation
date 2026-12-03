@@ -1,5 +1,6 @@
 'use client'
 
+import Link from 'next/link'
 import { useState, type FormEvent } from 'react'
 import { isAxiosError } from 'axios'
 import api from '@/lib/api'
@@ -89,6 +90,7 @@ export default function ProspectingPage() {
     <section className="space-y-5">
       <header>
         <h1 className="text-3xl font-bold">Prospecção B2B</h1>
+        <Link href="/prospecting/automation" className="text-sm text-primary underline">Campanhas automáticas</Link>
         <p className="text-sm text-muted-foreground">Pesquise as empresas da sua base, selecione as relevantes e exporte ou encaminhe ao CRM.</p>
       </header>
       {canWrite && <details className="rounded-lg border p-4">

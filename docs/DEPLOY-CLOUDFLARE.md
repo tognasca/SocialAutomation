@@ -154,3 +154,14 @@ Abra **Prospecção B2B → Carregar base empresarial**, baixe o modelo e carreg
 Pesquise por UF, cidade, bairro, prefixo do CEP, CNAE principal, nome ou atividade, situação cadastral e matriz. Marque até 500 empresas e exporte apenas essa seleção para CSV ou adicione os contatos selecionados ao CRM. O CRM exige a base legal declarada, registra origem e CNPJ na atividade do lead e ignora empresas sem telefone ou e-mail. Nenhuma mensagem é iniciada pela importação.
 
 A migration `026_company_prospects.sql` cria o diretório isolado por empresa. Rotas em `/api/prospecting/companies`: pesquisa (`GET`), modelo (`GET /template`), carga (`POST /directory`), exportação (`POST /export`) e inclusão no CRM (`POST /leads`). As rotas usam as permissões existentes `leads.read` e `leads.create`. Nenhuma configuração de ambiente nova é necessária para o CSV.
+
+## Campanhas automáticas de prospecção
+
+1. Defina `PROSPECTING_ENCRYPTION_KEY` no `.env` com uma chave aleatória de 32 bytes em Base64. Em PowerShell 7, gere com `[Convert]::ToBase64String([System.Security.Cryptography.RandomNumberGenerator]::GetBytes(32))`. Mantenha a mesma chave na API e no worker e guarde-a com o backup. A rotação exige recadastrar as chaves de API.
+2. Atualize API, worker e frontend. A API aplica a migration `027_prospecting_campaigns.sql`.
+3. Em **Configurações → Casa dos Dados**, salve a chave de API do provedor. A chave fica criptografada por empresa e não aparece na resposta. Uma execução ativa pode consumir saldo da conta do provedor.
+4. Em **Prospecção B2B → Campanhas automáticas**, crie uma campanha com UF, CNAE principal, cidade opcional, opção somente matrizes e limite de até 20 empresas por consulta. A campanha começa pausada. Ao ativá-la, o worker consulta na primeira data configurada e então a cada 24 horas. **Executar agora** antecipa a consulta quando o intervalo permite. A pausa bloqueia novas consultas e uma consulta já em andamento pode terminar.
+5. Confira o histórico para ver resultados retornados, novas empresas enfileiradas e falhas. A busca faz uma página por execução. CNPJs que já entraram no CRM ou passaram pela fila não voltam a ser enfileirados.
+6. Em **Empresas para revisar**, descarte o item ou informe a base legal declarada para encaminhá-lo ao CRM. O sistema registra origem, CNPJ e campanha e cria a tarefa **Validar contato comercial** para quem aprovou. Se a campanha tiver um modelo de abordagem, o rascunho aparece na revisão e na tarefa. O endereço de e-mail e o telefone devem ser conferidos separadamente. Nenhuma mensagem é enviada pela campanha.
+
+A integração usa a [pesquisa avançada da Casa dos Dados](https://docs.casadosdados.com.br/pesquisa-avan%C3%A7ada-de-empresas-16579062e0). Para homologar com custo controlado, use uma campanha de teste com limite de um resultado, ative e confira a primeira consulta no histórico.
