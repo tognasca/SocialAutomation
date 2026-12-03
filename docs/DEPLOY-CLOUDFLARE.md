@@ -165,3 +165,12 @@ A migration `026_company_prospects.sql` cria o diretório isolado por empresa. R
 6. Em **Empresas para revisar**, descarte o item ou informe a base legal declarada para encaminhá-lo ao CRM. O sistema registra origem, CNPJ e campanha e cria a tarefa **Validar contato comercial** para quem aprovou. Se a campanha tiver um modelo de abordagem, o rascunho aparece na revisão e na tarefa. O endereço de e-mail e o telefone devem ser conferidos separadamente. Nenhuma mensagem é enviada pela campanha.
 
 A integração usa a [pesquisa avançada da Casa dos Dados](https://docs.casadosdados.com.br/pesquisa-avan%C3%A7ada-de-empresas-16579062e0). Para homologar com custo controlado, use uma campanha de teste com limite de um resultado, ative e confira a primeira consulta no histórico.
+
+## Fila comercial e conversão B2B
+
+Abra **Prospecção B2B → Campanhas automáticas → Fila comercial e conversão**. A migration `028_prospecting_sales_pipeline.sql` adiciona os campos e índices usados pelo módulo. Nenhuma variável de ambiente adicional é necessária.
+
+- Telefones e e-mails encontrados no diretório autorizado por CNPJ aparecem como sugestões. Confira o site ou outro canal corporativo e registre a fonte antes de marcar o contato como verificado. O sistema registra o responsável e a data da conferência. A descoberta de novos canais fora da base carregada continua manual.
+- A fila mostra primeiro os follow-ups vencidos. Entre os demais itens, a prioridade começa em 50 pontos pelo CNAE da campanha. Soma 20 quando a campanha é direcionada a uma cidade e soma 15 por contato sugerido ou 30 por contato verificado.
+- Depois de aprovar a empresa na campanha, use a fila para editar o rascunho e registrar uma abordagem já realizada. O registro agenda uma tarefa em dois dias, até o máximo de três abordagens registradas. Resposta, reunião, venda, recusa ou descadastramento registrados na fila cancelam a tarefa pendente. Esses eventos são informados pela equipe. Nenhuma mensagem é enviada pelo módulo.
+- A tabela de conversão mostra retornos da API (incluindo repetições), empresas novas (CNPJs distintos na fila), verificações, abordagens, respostas, reuniões e vendas registradas, por campanha.

@@ -139,8 +139,8 @@ public sealed class ProspectingAutomationController(DbConnectionFactory database
                   ON r.tenant_id = a.tenant_id AND a.metadata->>'cnpj' = r.cnpj
                 WHERE a.type = 'lead_imported' ORDER BY a.created_at LIMIT 1
             ), added AS (
-                INSERT INTO leads (tenant_id, name, company, source)
-                SELECT tenant_id, name, name, 'Prospecção B2B' FROM review
+                INSERT INTO leads (tenant_id, name, company, source, email, phone)
+                SELECT tenant_id, name, name, 'Prospecção B2B', contact_email, contact_phone FROM review
                 WHERE @Approve AND NOT EXISTS (SELECT 1 FROM existing)
                 RETURNING id, tenant_id
             ), activity AS (
@@ -155,6 +155,7 @@ public sealed class ProspectingAutomationController(DbConnectionFactory database
                         replace(nullif(c.message_template, ''), '{empresa}', r.name)), now()
                 FROM added a JOIN review r ON r.tenant_id = a.tenant_id
                 JOIN prospecting_campaigns c ON c.id = r.campaign_id AND c.tenant_id = r.tenant_id
+                WHERE r.contact_verified_at IS NULL
             )
             SELECT (SELECT decision FROM review)
             """, new { tenant.TenantId, tenant.UserId, Cnpj = cnpj, request.Approve, request.LegalBasis }, transaction, cancellationToken: ct));

@@ -75,6 +75,7 @@ export default function ProspectingAutomationPage() {
       <header>
         <Link className="text-sm text-primary underline" href="/prospecting">Prospecção B2B</Link>
         <h1 className="mt-2 text-3xl font-bold">Prospecção automática</h1>
+        <Link href="/prospecting/sales" className="text-sm text-primary underline">Fila comercial e conversão</Link>
       </header>
       {error && <p role="alert" className="text-destructive">{error}</p>}
       {message && <p role="status">{message}</p>}

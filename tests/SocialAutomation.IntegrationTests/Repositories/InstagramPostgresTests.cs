@@ -142,6 +142,35 @@ public sealed class InstagramPostgresTests
                 SELECT count(*) FROM crm_tasks t JOIN lead_activities a ON a.lead_id = t.lead_id AND a.tenant_id = t.tenant_id
                 WHERE t.tenant_id = @tenantId AND t.assigned_user_id = @importUser AND t.description LIKE '%Olá, Empresa de teste!%' AND a.metadata->>'cnpj' = '98765432000100'
                 """, new { tenantId, importUser }));
+            var sales = new ProspectingSalesController(factory, new ImportTenant(tenantId, importUser));
+            var otherSales = new ProspectingSalesController(factory, new ImportTenant(alternateTenant, otherUser));
+            const string salesCnpj = "98765432000100";
+            var salesContact = new ProspectingSalesController.ContactRequest("https://empresa.test", "vendas@empresa.test",
+                "+55 11 99999-0000", "Site institucional");
+            Assert.IsType<ConflictObjectResult>(await sales.RegisterEvent(salesCnpj, new("contacted", null, 0), default));
+            Assert.IsType<NotFoundResult>(await otherSales.VerifyContact(salesCnpj, salesContact, default));
+            Assert.IsType<NoContentResult>(await sales.VerifyContact(salesCnpj, salesContact, default));
+            Assert.IsType<NoContentResult>(await sales.SaveDraft(salesCnpj, new("Olá, proposta de teste"), default));
+            var salesQueue = ResponseData(await sales.Overview(prospectingCampaign, ct: default));
+            var candidate = salesQueue.GetProperty("items")[0];
+            Assert.Equal(100, candidate.GetProperty("score").GetInt32());
+            Assert.Equal("Olá, proposta de teste", candidate.GetProperty("draft").GetString());
+            Assert.Equal(0, ResponseData(await otherSales.Overview(null, ct: default)).GetProperty("items").GetArrayLength());
+
+            var contacted = ResponseData(await sales.RegisterEvent(salesCnpj, new("contacted", "Contato comercial", 0), default));
+            var followUpId = contacted.GetProperty("taskId").GetGuid();
+            Assert.IsType<ConflictObjectResult>(await sales.RegisterEvent(salesCnpj, new("contacted", null, 0), default));
+            Assert.Equal("Pendente", await connection.ExecuteScalarAsync<string>(
+                "SELECT status FROM crm_tasks WHERE id = @followUpId AND due_date > now() + interval '1 day'", new { followUpId }));
+            Assert.IsType<OkObjectResult>(await sales.RegisterEvent(salesCnpj, new("replied", null), default));
+            Assert.Equal("Cancelada", await connection.ExecuteScalarAsync<string>(
+                "SELECT status FROM crm_tasks WHERE id = @followUpId", new { followUpId }));
+            Assert.IsType<ConflictObjectResult>(await sales.RegisterEvent(salesCnpj, new("contacted", null, 1), default));
+            Assert.IsType<OkObjectResult>(await sales.RegisterEvent(salesCnpj, new("meeting", null), default));
+            Assert.IsType<OkObjectResult>(await sales.RegisterEvent(salesCnpj, new("sold", null), default));
+            var totals = ResponseData(await sales.Overview(prospectingCampaign, ct: default)).GetProperty("campaigns")[0];
+            foreach (var metric in new[] { "returned", "discovered", "verified", "contacted", "replied", "meetings", "sales" })
+                Assert.Equal(1, totals.GetProperty(metric).GetInt32());
             var logs = new AiMessageLogRepository(factory);
             await logs.CreateAsync(new AiMessageLog
             {
