@@ -1,4 +1,5 @@
 using SocialAutomation.Infrastructure.Prospecting;
+using SocialAutomation.Infrastructure.Meta;
 using Dapper;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -18,6 +19,155 @@ namespace SocialAutomation.IntegrationTests.Repositories;
 
 public sealed class InstagramPostgresTests
 {
+    private static async Task VerifyWhatsAppWebhookAsync(DbConnectionFactory factory, IConfiguration settings,
+        Guid tenantId, Guid alternateTenant)
+    {
+        using var db = factory.CreateConnection();
+        var secrets = new WhatsAppSecrets(settings);
+        await db.ExecuteAsync("""
+            INSERT INTO meta_whatsapp_business_accounts(waba_id, tenant_id) VALUES ('123', @tenantId);
+            INSERT INTO meta_whatsapp_accounts(phone_id, tenant_id, waba_id, encrypted_token, scopes)
+            VALUES ('234', @tenantId, '123', @token, ARRAY[]::text[]);
+            """, new { tenantId, token = secrets.Protect(tenantId, "test-access-token") });
+        await Assert.ThrowsAsync<PostgresException>(() => db.ExecuteAsync("""
+            INSERT INTO meta_whatsapp_accounts(phone_id, tenant_id, waba_id, encrypted_token, scopes)
+            VALUES ('345', @alternateTenant, '123', 'fixture', ARRAY[]::text[]);
+            """, new { alternateTenant }));
+
+        const string payload = """
+            {"object":"whatsapp_business_account","entry":[{"id":"123","changes":[{
+            "field":"messages","value":{"metadata":{"phone_number_id":"234"},"statuses":[
+            {"id":"wamid.2","status":"delivered","pricing":{"billable":true,"category":"utility"}}]}}]}]}
+            """;
+        async Task<IActionResult> Receive(string body, bool valid)
+        {
+            var bytes = Encoding.UTF8.GetBytes(body);
+            var digest = System.Security.Cryptography.HMACSHA256.HashData(
+                Encoding.UTF8.GetBytes(valid ? "webhook-test" : "wrong"), bytes);
+            var http = new DefaultHttpContext();
+            http.Request.Body = new MemoryStream(bytes);
+            http.Request.Headers["X-Hub-Signature-256"] = $"sha256={Convert.ToHexString(digest)}";
+            return await new WhatsAppWebhookController(settings, factory, secrets)
+            {
+                ControllerContext = new ControllerContext { HttpContext = http }
+            }.Receive(default);
+        }
+
+        Assert.IsType<UnauthorizedResult>(await Receive(payload, false));
+        Assert.IsType<OkResult>(await Receive(payload.Replace("123", "777"), true));
+        Assert.Equal(0, await db.ExecuteScalarAsync<int>("SELECT count(*) FROM meta_whatsapp_events"));
+        var deliveries = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => Receive(payload, true)));
+        Assert.All(deliveries, response => Assert.IsType<OkResult>(response));
+        Assert.Equal(1, await db.ExecuteScalarAsync<int>(
+            "SELECT count(*) FROM meta_whatsapp_events WHERE tenant_id = @tenantId AND billable", new { tenantId }));
+
+        var time = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var messagePayload = """
+            {"object":"whatsapp_business_account","entry":[{"id":"123","changes":[{
+            "field":"messages","value":{"metadata":{"phone_number_id":"234"},"messages":[
+            {"id":"wamid.inbox","from":"5511999990000","timestamp":"__TIME__","text":{"body":"Olá, quero uma demonstração"}}]}}]}]}
+            """.Replace("__TIME__", time.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+        await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => Receive(messagePayload, true)));
+        var id = await db.QuerySingleAsync<Guid>("SELECT id FROM meta_whatsapp_conversations");
+        var ciphertext = await db.QuerySingleAsync<string>("SELECT encrypted_text FROM meta_whatsapp_messages");
+        Assert.DoesNotContain("demonstração", ciphertext);
+        Assert.Equal("Olá, quero uma demonstração", secrets.Unprotect(tenantId, ciphertext));
+
+        using var graphHandler = new WhatsAppReplyFixture();
+        using var graphHttp = new HttpClient(graphHandler);
+        var graph = new MetaGraph(graphHttp, settings);
+        var inbox = new WhatsAppInboxController(new ImportTenant(tenantId, Guid.NewGuid()), factory, secrets, graph);
+        var another = new WhatsAppInboxController(new ImportTenant(alternateTenant, Guid.NewGuid()), factory, secrets, graph);
+        var request = new WhatsAppInboxController.ReplyRequest(Guid.NewGuid(), "Vamos agendar");
+        Assert.IsType<NotFoundResult>(await another.Reply(id, request, default));
+        await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => inbox.Reply(id, request, default)));
+        Assert.Equal(1, graphHandler.Calls);
+        Assert.Equal(1, await db.ExecuteScalarAsync<int>(
+            "SELECT count(*) FROM meta_whatsapp_messages WHERE status = 'sent'"));
+        await db.ExecuteAsync("UPDATE meta_whatsapp_conversations SET last_inbound_at = now() - interval '25 hours'");
+        Assert.IsType<ConflictObjectResult>(await inbox.Reply(id, request with { RequestId = Guid.NewGuid() }, default));
+
+    }
+
+    private static async Task VerifyWhatsAppSignupAsync(DbConnectionFactory factory, IConfiguration settings,
+        Guid tenantId, Guid alternateTenant)
+    {
+        using var handler = new WhatsAppSignupFixture();
+        using var http = new HttpClient(handler);
+        var graph = new MetaGraph(http, settings);
+        var secrets = new WhatsAppSecrets(settings);
+        var owner = new MetaController(settings, new ImportTenant(tenantId, Guid.NewGuid()), factory, graph, secrets, new WhatsAppTokenHealth(factory, settings, secrets, graph));
+        var other = new MetaController(settings, new ImportTenant(alternateTenant, Guid.NewGuid()), factory, graph, secrets, new WhatsAppTokenHealth(factory, settings, secrets, graph));
+
+        var begin = Assert.IsType<OkObjectResult>(await owner.BeginSignup(default));
+        var nonce = System.Text.Json.JsonSerializer.SerializeToElement(begin.Value).GetProperty("nonce").GetGuid();
+        var signup = new MetaController.SignupResult(nonce, "test-code", "445", "556");
+        Assert.IsType<BadRequestObjectResult>(await other.CompleteSignup(signup, default));
+        Assert.IsType<OkResult>(await owner.CompleteSignup(signup, default));
+        Assert.IsType<BadRequestObjectResult>(await owner.CompleteSignup(signup, default));
+        Assert.IsType<NotFoundResult>(await other.SyncTemplates(signup.PhoneId, default));
+        Assert.IsType<OkObjectResult>(await owner.SyncTemplates(signup.PhoneId, default));
+
+        using var db = factory.CreateConnection();
+        Assert.Equal(1, await db.ExecuteScalarAsync<int>("""
+            SELECT count(*) FROM meta_whatsapp_templates
+            WHERE tenant_id = @tenantId AND phone_id = '556' AND name = 'confirmacao' AND status = 'APPROVED'
+            """, new { tenantId }));
+        Assert.True(await db.ExecuteScalarAsync<bool>(
+            "SELECT subscribed FROM meta_whatsapp_accounts WHERE phone_id = '556' AND tenant_id = @tenantId", new { tenantId }));
+        var token = await db.ExecuteScalarAsync<string>(
+            "SELECT encrypted_token FROM meta_whatsapp_accounts WHERE phone_id = '556' AND tenant_id = @tenantId", new { tenantId });
+        Assert.NotEqual("signup-access-token", token);
+        Assert.Equal("signup-access-token", secrets.Unprotect(tenantId, token!));
+
+        handler.Valid = false;
+        Assert.IsType<NotFoundResult>(await other.CheckToken(signup.PhoneId, default));
+        Assert.IsType<OkObjectResult>(await owner.CheckToken(signup.PhoneId, default));
+        Assert.False(await db.ExecuteScalarAsync<bool>(
+            "SELECT token_valid FROM meta_whatsapp_accounts WHERE phone_id = '556' AND tenant_id = @tenantId", new { tenantId }));
+        Assert.IsType<NotFoundResult>(await owner.SyncTemplates(signup.PhoneId, default));
+    }
+
+    private sealed class WhatsAppSignupFixture : HttpMessageHandler
+    {
+        public bool Valid { get; set; } = true;
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var payload = request.RequestUri!.AbsolutePath switch
+            {
+                "/v24.0/oauth/access_token" => """{"access_token":"signup-access-token"}""",
+                "/v24.0/debug_token" when !Valid => """{"data":{"is_valid":false}}""",
+                "/v24.0/debug_token" => """{"data":{"is_valid":true,"app_id":"456","scopes":["whatsapp_business_management","whatsapp_business_messaging"],"expires_at":0}}""",
+                "/v24.0/445/phone_numbers" => """{"data":[{"id":"556"}]}""",
+                "/v24.0/445/subscribed_apps" => """{"success":true}""",
+                "/v24.0/445/message_templates" => """{"data":[{"id":"1","name":"confirmacao","language":"pt_BR","status":"APPROVED","category":"UTILITY"}]}""",
+                _ => throw new InvalidOperationException("Rota inesperada na fixture Graph.")
+            };
+            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(payload) });
+        }
+    }
+
+    private sealed class WhatsAppReplyFixture : HttpMessageHandler
+    {
+        private int calls;
+        public int Calls => calls;
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Interlocked.Increment(ref calls);
+            Assert.Equal("/v24.0/234/messages", request.RequestUri!.AbsolutePath);
+            Assert.Equal("test-access-token", request.Headers.Authorization?.Parameter);
+            var body = await request.Content!.ReadAsStringAsync(cancellationToken);
+            Assert.Contains("5511999990000", body);
+            Assert.Contains("Vamos agendar", body);
+            return new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            {
+                Content = new StringContent("""{"messages":[{"id":"wamid.reply"}]}""")
+            };
+        }
+    }
+
     [PostgresFact]
     public async Task WebhookAndPublicationClaimsAreDurableAndExclusive()
     {
@@ -30,6 +180,10 @@ public sealed class InstagramPostgresTests
         var settings = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["ConnectionStrings:PostgreSQL"] = connectionString.ConnectionString,
+            ["Meta:WhatsApp:AppSecret"] = "webhook-test",
+            ["Meta:WhatsApp:AppId"] = "456",
+            ["Meta:WhatsApp:ConfigId"] = "789",
+            ["Meta:WhatsApp:EncryptionKey"] = Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)),
             ["Instagram:TokenEncryptionKey"] = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32))
         }).Build();
         var migrations = Path.Combine(AppContext.BaseDirectory, "migrations");
@@ -44,6 +198,8 @@ public sealed class InstagramPostgresTests
                 "INSERT INTO tenants (name, slug) VALUES ('Test', 'test') RETURNING id");
             var alternateTenant = await connection.ExecuteScalarAsync<Guid>(
                 "INSERT INTO tenants (name, slug) VALUES ('Other', 'other') RETURNING id");
+            await VerifyWhatsAppWebhookAsync(factory, settings, tenantId, alternateTenant);
+            await VerifyWhatsAppSignupAsync(factory, settings, tenantId, alternateTenant);
             var importUser = await connection.ExecuteScalarAsync<Guid>(
                 "INSERT INTO users (tenant_id, name, email, password_hash) VALUES (@tenantId, 'Importer', 'user@test.local', 'test') RETURNING id", new { tenantId });
             var otherUser = await connection.ExecuteScalarAsync<Guid>(

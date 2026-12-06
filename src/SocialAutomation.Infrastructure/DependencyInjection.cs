@@ -47,6 +47,9 @@ public static class DependencyInjection
 
         services.AddHttpClient<OpenAIProvider>();
         services.AddSingleton<Prospecting.ProspectingSecrets>();
+        services.AddSingleton<Meta.WhatsAppSecrets>();
+        services.AddHttpClient<Meta.MetaGraph>().RemoveAllLoggers();
+        services.AddScoped<Meta.WhatsAppTokenHealth>();
         services.AddTransient<Prospecting.ProspectingJob>();
         services.AddHttpClient<Prospecting.CasaDosDados>(client => { client.Timeout = TimeSpan.FromSeconds(25); client.MaxResponseContentBufferSize = 2 * 1024 * 1024; })
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false }).RemoveAllLoggers();

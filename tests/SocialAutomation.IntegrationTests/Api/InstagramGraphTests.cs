@@ -37,13 +37,13 @@ public sealed class InstagramGraphTests
 
         Assert.Equal("published-media", id);
         Assert.Equal(3, graph.Requests.Count);
-        Assert.Equal("/v21.0/account/media", graph.Requests[0].Path);
+        Assert.Equal("/v24.0/account/media", graph.Requests[0].Path);
         Assert.Contains(field + "=", graph.Requests[0].Body);
         if (mediaType is not null)
             Assert.Contains("media_type=" + mediaType, graph.Requests[0].Body);
         Assert.Equal(type != "Story", graph.Requests[0].Body.Contains("caption=Legenda"));
-        Assert.Equal("/v21.0/container", graph.Requests[1].Path);
-        Assert.Equal("/v21.0/account/media_publish", graph.Requests[2].Path);
+        Assert.Equal("/v24.0/container", graph.Requests[1].Path);
+        Assert.Equal("/v24.0/account/media_publish", graph.Requests[2].Path);
         Assert.Equal("creation_id=container", graph.Requests[2].Body);
     }
 
@@ -85,8 +85,8 @@ public sealed class InstagramGraphTests
         var results = await CreateClient(graph).SearchAsync("account", "test-token", "cotia", true, default);
 
         Assert.Equal("media-id", results!.Value[0].GetProperty("id").GetString());
-        Assert.Equal("/v21.0/ig_hashtag_search", graph.Requests[0].Path);
-        Assert.Equal("/v21.0/tag-id/top_media", graph.Requests[1].Path);
+        Assert.Equal("/v24.0/ig_hashtag_search", graph.Requests[0].Path);
+        Assert.Equal("/v24.0/tag-id/top_media", graph.Requests[1].Path);
     }
 
     [Fact]
@@ -107,7 +107,7 @@ public sealed class InstagramGraphTests
         var result = await CreateClient(graph).SendTextMessageAsync("page-id", "test-token", "scoped-id", "Olá");
 
         Assert.Equal("dm-id", result?.MessageId);
-        Assert.Equal("/v21.0/page-id/messages", graph.Requests[0].Path);
+        Assert.Equal("/v24.0/page-id/messages", graph.Requests[0].Path);
         Assert.Empty(graph.Requests[0].Query);
         using var json = System.Text.Json.JsonDocument.Parse(graph.Requests[0].Body);
         Assert.Equal("scoped-id", json.RootElement.GetProperty("recipient").GetProperty("id").GetString());
@@ -121,7 +121,7 @@ public sealed class InstagramGraphTests
         var result = await CreateClient(graph).SendPrivateReplyAsync("page-id", "test-token", "comment-id", "Quer agendar?", default);
 
         Assert.Equal("campaign-mid", result?.MessageId);
-        Assert.Equal("/v21.0/page-id/messages", graph.Requests[0].Path);
+        Assert.Equal("/v24.0/page-id/messages", graph.Requests[0].Path);
         Assert.Empty(graph.Requests[0].Query);
         using var json = System.Text.Json.JsonDocument.Parse(graph.Requests[0].Body);
         Assert.Equal("comment-id", json.RootElement.GetProperty("recipient").GetProperty("comment_id").GetString());

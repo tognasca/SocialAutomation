@@ -192,17 +192,17 @@ public class InstagramWebhookController : ControllerBase
                 // --------------------------------------------------
 
                 var account =
-                    await _instagramAccountRepository
-                        .GetByBusinessIdAsync(entryId, ct)
-                    ?? await _instagramAccountRepository
-                        .GetByPageIdAsync(entryId, ct);
+                    objectType switch
+                    {
+                        "instagram" => await _instagramAccountRepository.GetByBusinessIdAsync(entryId, ct),
+                        "page" => await _instagramAccountRepository.GetByPageIdAsync(entryId, ct),
+                        _ => null
+                    };
 
                 if (account == null)
                 {
-                    _logger.LogWarning(
-                        "Instagram webhook received for an unlinked account. " +
-                        "EntryId={EntryId}",
-                        entryId);
+                    _logger.LogWarning("Instagram webhook ignored for an unlinked account.");
+                    continue;
                 }
 
                 // --------------------------------------------------
@@ -220,8 +220,8 @@ public class InstagramWebhookController : ControllerBase
                 var webhookEvent = new InstagramWebhookEvent
                 {
                     Id = Guid.NewGuid(),
-                    TenantId = account?.TenantId,
-                    InstagramAccountId = account?.Id,
+                    TenantId = account.TenantId,
+                    InstagramAccountId = account.Id,
                     EventId = eventId,
                     ObjectType = objectType,
                     EntryId = entryId,
