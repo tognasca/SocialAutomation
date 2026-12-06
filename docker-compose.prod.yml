@@ -73,6 +73,9 @@ services:
       ASPNETCORE_ENVIRONMENT: Production
       ConnectionStrings__PostgreSQL: "Host=postgres;Port=5432;Database=socialautomation_prod;Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD};SSL Mode=Prefer;"
       Redis__ConnectionString: "redis:6379,password=${REDIS_PASSWORD}"
+      Meta__WhatsApp__AppId: "${META_WHATSAPP_APP_ID:-}"
+      Meta__WhatsApp__AppSecret: "${META_WHATSAPP_APP_SECRET:-}"
+      Meta__WhatsApp__EncryptionKey: "${META_WHATSAPP_ENCRYPTION_KEY:-}"
       Meta__GraphApiVersion: "${META_GRAPH_API_VERSION:-v24.0}"
       Instagram__AppId: "${INSTAGRAM_APP_ID}"
       Instagram__TokenEncryptionKey: "${INSTAGRAM_TOKEN_ENCRYPTION_KEY}"

@@ -55,4 +55,7 @@ public sealed class MetaGraph(HttpClient http, IConfiguration configuration)
     }
 }
 
-public sealed class MetaGraphException(int statusCode) : Exception($"Meta HTTP {statusCode}");
+public sealed class MetaGraphException(int statusCode) : Exception($"Meta HTTP {statusCode}")
+{
+    public int StatusCode { get; } = statusCode;
+}

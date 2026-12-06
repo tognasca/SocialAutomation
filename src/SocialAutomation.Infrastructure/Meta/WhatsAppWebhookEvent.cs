@@ -61,6 +61,40 @@ public sealed record WhatsAppWebhookEvent(string WabaId, string PhoneId, string 
         return events;
     }
 
+    public sealed record Incoming(string WabaId, string PhoneId, string Key, string Contact, string Text, DateTimeOffset ReceivedAt);
+
+    public static IReadOnlyList<Incoming> ParseIncoming(ReadOnlyMemory<byte> payload, DateTimeOffset now)
+    {
+        using var document = JsonDocument.Parse(payload);
+        var incoming = new List<Incoming>();
+        foreach (var entry in Array(document.RootElement, "entry"))
+        foreach (var change in Array(entry, "changes"))
+        {
+            if (ReadString(change, "field") != "messages")
+                continue;
+            var value = Property(change, "value");
+            var waba = ReadString(entry, "id");
+            var phone = ReadString(Property(value, "metadata"), "phone_number_id");
+            if (!MetaGraph.IsAssetId(waba) || !MetaGraph.IsAssetId(phone))
+                continue;
+
+            foreach (var message in Array(value, "messages"))
+            {
+                var id = ReadString(message, "id");
+                var contact = ReadString(message, "from");
+                var body = ReadString(Property(message, "text"), "body");
+                if (string.IsNullOrEmpty(id) || contact is not { Length: >= 6 and <= 15 } ||
+                    !contact.All(char.IsAsciiDigit) || string.IsNullOrWhiteSpace(body) || body.Length > 4096 ||
+                    !long.TryParse(ReadString(message, "timestamp"), out var unix) ||
+                    unix <= now.AddDays(-30).ToUnixTimeSeconds() || unix > now.AddMinutes(5).ToUnixTimeSeconds())
+                    continue;
+                incoming.Add(new(waba!, phone!, Hash("inbound", id), contact, body,
+                    DateTimeOffset.FromUnixTimeSeconds(unix)));
+            }
+        }
+        return incoming;
+    }
+
     private static string Hash(string kind, string id) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{kind}:{id}")));
 

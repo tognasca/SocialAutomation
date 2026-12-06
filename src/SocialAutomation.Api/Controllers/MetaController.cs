@@ -17,7 +17,7 @@ namespace SocialAutomation.Api.Controllers;
 [Route("api/meta")]
 public sealed class MetaController(
     IConfiguration configuration, ITenantContext tenant, DbConnectionFactory database,
-    MetaGraph graph, WhatsAppSecrets secrets) : ControllerBase
+    MetaGraph graph, WhatsAppSecrets secrets, WhatsAppTokenHealth tokenHealth) : ControllerBase
 {
     private string? Setting(string key) => configuration[$"Meta:WhatsApp:{key}"];
 
@@ -27,7 +27,7 @@ public sealed class MetaController(
         using var db = database.CreateConnection();
         var accounts = await db.QueryAsync(new CommandDefinition("""
             SELECT a.phone_id AS "phoneId", a.waba_id AS "wabaId", a.expires_at AS "expiresAt",
-                   a.scopes, a.subscribed,
+                   a.scopes, a.subscribed, a.token_valid AS "tokenValid", a.token_checked_at AS "tokenCheckedAt",
                    COALESCE(a.expires_at <= now() + interval '7 days', false) AS "expiresSoon",
                    (SELECT max(received_at) FROM meta_whatsapp_events e
                     WHERE e.tenant_id = a.tenant_id AND e.phone_id = a.phone_id) AS "lastWebhookAt"
@@ -79,8 +79,7 @@ public sealed class MetaController(
         return updated == 1 ? Accepted() : NotFound();
     }
 
-    private bool SignupConfigured => secrets.IsConfigured && MetaGraph.IsAssetId(Setting("AppId"))
-        && MetaGraph.IsAssetId(Setting("ConfigId")) && !string.IsNullOrWhiteSpace(Setting("AppSecret"));
+    private bool SignupConfigured => tokenHealth.IsConfigured && MetaGraph.IsAssetId(Setting("ConfigId"));
 
     [HttpPut("whatsapp/rates/{category}")]
     public async Task<IActionResult> SetRate(string category, Rate rate, CancellationToken ct)
@@ -140,12 +139,8 @@ public sealed class MetaController(
             if (string.IsNullOrWhiteSpace(token))
                 return StatusCode(502);
 
-            var debug = await graph.SendAsync(HttpMethod.Get,
-                $"debug_token?input_token={Uri.EscapeDataString(token)}", $"{appId}|{appSecret}", ct);
-            var data = debug.GetProperty("data");
-            var scopes = data.GetProperty("scopes").EnumerateArray().Select(x => x.GetString()!).ToArray();
-            if (!data.GetProperty("is_valid").GetBoolean() || data.GetProperty("app_id").GetString() != appId ||
-                !scopes.Contains("whatsapp_business_management") || !scopes.Contains("whatsapp_business_messaging"))
+            var tokenStatus = await tokenHealth.InspectAsync(token, ct);
+            if (!tokenStatus.Valid)
                 return UnprocessableEntity("Escopos ou token Meta inválidos.");
 
             var phoneFound = false;
@@ -160,8 +155,8 @@ public sealed class MetaController(
             if (!phoneFound)
                 return UnprocessableEntity("Número indisponível na conta WhatsApp.");
 
-            DateTimeOffset? expiresAt = data.TryGetProperty("expires_at", out var expiration) && expiration.GetInt64() > 0
-                ? DateTimeOffset.FromUnixTimeSeconds(expiration.GetInt64()) : null;
+            var expiresAt = tokenStatus.ExpiresAt;
+            var scopes = tokenStatus.Scopes;
             var saved = await db.ExecuteAsync(new CommandDefinition("""
                 WITH owner AS (
                     INSERT INTO meta_whatsapp_business_accounts(waba_id, tenant_id)
@@ -170,10 +165,12 @@ public sealed class MetaController(
                     WHERE meta_whatsapp_business_accounts.tenant_id = excluded.tenant_id
                     RETURNING waba_id, tenant_id
                 )
-                INSERT INTO meta_whatsapp_accounts(phone_id, tenant_id, waba_id, encrypted_token, expires_at, scopes)
-                SELECT @PhoneId, tenant_id, waba_id, @encrypted, @expiresAt, @scopes FROM owner
+                INSERT INTO meta_whatsapp_accounts(phone_id, tenant_id, waba_id, encrypted_token, expires_at, scopes,
+                    token_valid, token_checked_at)
+                SELECT @PhoneId, tenant_id, waba_id, @encrypted, @expiresAt, @scopes, true, now() FROM owner
                 ON CONFLICT (phone_id) DO UPDATE SET encrypted_token = excluded.encrypted_token,
-                     expires_at = excluded.expires_at, scopes = excluded.scopes, updated_at = now()
+                     expires_at = excluded.expires_at, scopes = excluded.scopes, updated_at = now(),
+                     token_valid = true, token_checked_at = now()
                 WHERE meta_whatsapp_accounts.tenant_id = excluded.tenant_id
                   AND meta_whatsapp_accounts.waba_id = excluded.waba_id
                 """, new { result.PhoneId, result.WabaId, tenant.TenantId, encrypted = secrets.Protect(tenant.TenantId, token), expiresAt, scopes },
@@ -186,6 +183,23 @@ public sealed class MetaController(
         catch (MetaGraphException)
         {
             return StatusCode(502, "Falha na validação da Meta.");
+        }
+    }
+
+    [HttpPost("whatsapp/{phoneId}/check-token")]
+    public async Task<IActionResult> CheckToken(string phoneId, CancellationToken ct)
+    {
+        if (!tokenHealth.IsConfigured)
+            return StatusCode(503);
+
+        try
+        {
+            var result = await tokenHealth.CheckAsync(tenant.TenantId, phoneId, ct);
+            return result is null ? NotFound() : Ok(result);
+        }
+        catch (MetaGraphException)
+        {
+            return StatusCode(502, "Não foi possível verificar o token na Meta.");
         }
     }
 
@@ -290,6 +304,7 @@ public sealed class MetaController(
         var token = await db.QuerySingleOrDefaultAsync<string>(new CommandDefinition("""
             SELECT a.encrypted_token FROM meta_whatsapp_accounts a
             WHERE a.tenant_id = @TenantId AND a.phone_id = @phoneId
+              AND a.token_valid IS DISTINCT FROM false
               AND (a.expires_at IS NULL OR a.expires_at > now())
               AND EXISTS (SELECT 1 FROM meta_whatsapp_templates t WHERE t.tenant_id = a.tenant_id
                 AND t.phone_id = a.phone_id AND t.name = @Name AND t.language = @Language AND t.status = 'APPROVED')
@@ -331,7 +346,7 @@ public sealed class MetaController(
         using var db = database.CreateConnection();
         return await db.QuerySingleOrDefaultAsync<Account>(new CommandDefinition("""
             SELECT waba_id AS WabaId, encrypted_token AS EncryptedToken FROM meta_whatsapp_accounts
-            WHERE tenant_id = @TenantId AND phone_id = @phoneId
+            WHERE tenant_id = @TenantId AND phone_id = @phoneId AND token_valid IS DISTINCT FROM false
             """, new { tenant.TenantId, phoneId }, cancellationToken: ct));
     }
 

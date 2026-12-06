@@ -6,7 +6,7 @@ namespace SocialAutomation.Infrastructure.Security;
 
 public class TenantSecretProtector(IConfiguration configuration, string keyName)
 {
-    private byte[]? Key()
+    protected byte[]? Key()
     {
         var value = configuration[keyName];
         if (string.IsNullOrWhiteSpace(value)) return null;
