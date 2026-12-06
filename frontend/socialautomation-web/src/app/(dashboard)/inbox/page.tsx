@@ -8,9 +8,26 @@ import { Input } from '@/components/ui/input'
 import api from '@/lib/api'
 import { isAxiosError } from 'axios'
 import type { Conversation, ChatMessage } from '@/types/inbox'
+import WhatsAppInbox from './whatsapp-inbox'
 import { MessageSquare, Send, Bot, User, Phone, Tag, MoreVertical } from 'lucide-react'
 
 export default function InboxPage() {
+  const [channel, setChannel] = useState<'instagram' | 'whatsapp'>('instagram')
+
+  return (
+    <div className="space-y-4">
+      <nav className="flex gap-2" aria-label="Canal de atendimento">
+        <Button type="button" variant={channel === 'instagram' ? 'default' : 'outline'} aria-pressed={channel === 'instagram'}
+          onClick={() => setChannel('instagram')}>Instagram</Button>
+        <Button type="button" variant={channel === 'whatsapp' ? 'default' : 'outline'} aria-pressed={channel === 'whatsapp'}
+          onClick={() => setChannel('whatsapp')}>WhatsApp</Button>
+      </nav>
+      {channel === 'instagram' ? <InstagramInbox /> : <WhatsAppInbox />}
+    </div>
+  )
+}
+
+function InstagramInbox() {
   const [conversations, setConversations] = useState<Conversation[]>([])
   const [activeConv, setActiveConv] = useState<Conversation | null>(null)
   const [messages, setMessages] = useState<ChatMessage[]>([])

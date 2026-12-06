@@ -71,8 +71,6 @@ builder.Services.AddScoped<TenantService>();
 builder.Services.AddScoped<UserService>();
 
 // Instagram
-builder.Services.AddSingleton<SocialAutomation.Infrastructure.Meta.WhatsAppSecrets>();
-builder.Services.AddHttpClient<SocialAutomation.Infrastructure.Meta.MetaGraph>().RemoveAllLoggers();
 builder.Services.AddScoped<InstagramAccountService>();
 builder.Services.AddScoped<InstagramMessageService>();
 builder.Services.AddScoped<InstagramWebhookProcessor>();

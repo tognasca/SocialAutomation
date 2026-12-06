@@ -17,7 +17,7 @@ type Diagnosis = {
   signupConfigured: boolean
   webhookConfigured: boolean
   accounts: { phoneId: string; wabaId: string; expiresAt: string | null; expiresSoon: boolean;
-    subscribed: boolean; scopes: string[]; lastWebhookAt: string | null }[]
+    subscribed: boolean; scopes: string[]; lastWebhookAt: string | null; tokenValid: boolean | null; tokenCheckedAt: string | null }[]
   usage: { category: string | null; count: number; currency: string | null; estimatedCost: number | null }[]
   instagramFailures: { id: string; createdAt: string; replayCount: number }[]
   templates: { phoneId: string; name: string; language: string; status: string; category: string }[]
@@ -145,8 +145,13 @@ export default function MetaSettings() {
               <h3 className="font-semibold">Número {account.phoneId}</h3>
               <p className="text-sm">WABA {account.wabaId} · Último webhook {date(account.lastWebhookAt)}</p>
               <p className="text-sm">Token {account.expiresAt ? date(account.expiresAt) : 'sem expiração informada'} · {account.scopes.join(', ')}</p>
-              {account.expiresSoon && <p role="alert">Token próximo do vencimento ou vencido. Reconecte a conta.</p>}
+              <p className="text-sm">Última verificação do token · {date(account.tokenCheckedAt)}</p>
+              {account.tokenValid === false
+                ? <p role="alert">A Meta invalidou o token ou removeu um escopo necessário. Reconecte a conta.</p>
+                : account.expiresSoon && <p role="alert">Token próximo do vencimento ou vencido. Reconecte a conta.</p>}
               <div className="flex flex-wrap gap-2">
+                <Button variant="outline" disabled={busy} onClick={() => void action(
+                  () => api.post(`/api/meta/whatsapp/${account.phoneId}/check-token`), 'Verificação concluída.')}>Verificar token</Button>
                 {!account.subscribed && <Button variant="outline" disabled={busy} onClick={() => void action(
                   () => api.post(`/api/meta/whatsapp/${account.phoneId}/subscribe`), 'Webhook inscrito.')}>Inscrever webhook</Button>}
                 <Button variant="outline" disabled={busy} onClick={() => void action(
