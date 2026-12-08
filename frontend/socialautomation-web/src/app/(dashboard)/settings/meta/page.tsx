@@ -178,11 +178,11 @@ export default function MetaSettings() {
         <section className="space-y-2 rounded-lg border p-4">
           <h2 className="text-xl font-semibold">Entregas faturáveis em 30 dias</h2>
           {diagnosis.usage.length === 0 && <p>Sem entregas faturáveis registradas.</p>}
-          {diagnosis.usage.map(item => <p key={item.category ?? 'unknown'}>
+          {diagnosis.usage.map(item => <p key={JSON.stringify([item.category, item.currency])}>
             {item.category ?? 'Sem categoria'} · {item.count}
             {item.estimatedCost !== null && ` · ${item.currency} ${item.estimatedCost.toLocaleString('pt-BR')}`}
           </p>)}
-          <p className="text-sm text-muted-foreground">A estimativa usa a tarifa atual informada pela empresa para cada categoria.</p>
+          <p className="text-sm text-muted-foreground">A estimativa usa a tarifa da categoria vigente quando o webhook foi recebido. Entregas sem tarifa aparecem sem estimativa.</p>
           <form className="flex flex-wrap items-end gap-3" onSubmit={event => {
             event.preventDefault()
             const fields = new FormData(event.currentTarget)

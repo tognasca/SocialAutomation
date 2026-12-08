@@ -35,11 +35,16 @@ public sealed class MetaController(
             """, new { tenant.TenantId }, cancellationToken: ct));
         var usage = await db.QueryAsync(new CommandDefinition("""
             SELECT e.pricing_category AS category, count(*) AS count,
-                   r.currency, r.unit_price AS "unitPrice", count(*) * r.unit_price AS "estimatedCost"
+                   r.currency, sum(r.unit_price) AS "estimatedCost"
             FROM meta_whatsapp_events e
-            LEFT JOIN meta_whatsapp_rates r ON r.tenant_id = e.tenant_id AND r.category = e.pricing_category
+            LEFT JOIN LATERAL (
+                SELECT currency, unit_price FROM meta_whatsapp_rate_history
+                WHERE tenant_id = e.tenant_id AND category = e.pricing_category
+                  AND effective_from <= e.received_at
+                ORDER BY effective_from DESC, id DESC LIMIT 1
+            ) r ON true
             WHERE e.tenant_id = @TenantId AND e.billable = true AND e.received_at >= now() - interval '30 days'
-            GROUP BY e.pricing_category, r.currency, r.unit_price ORDER BY e.pricing_category
+            GROUP BY e.pricing_category, r.currency ORDER BY e.pricing_category, r.currency
             """, new { tenant.TenantId }, cancellationToken: ct));
         var templates = await db.QueryAsync(new CommandDefinition("""
             SELECT phone_id AS "phoneId", name, language, status, category
@@ -92,11 +97,16 @@ public sealed class MetaController(
 
         using var db = database.CreateConnection();
         await db.ExecuteAsync(new CommandDefinition("""
-            INSERT INTO meta_whatsapp_rates(tenant_id, category, currency, unit_price)
-            VALUES (@TenantId, @category, @Currency, @UnitPrice)
-            ON CONFLICT (tenant_id, category) DO UPDATE
-            SET currency = excluded.currency, unit_price = excluded.unit_price
-            """, new { tenant.TenantId, category, rate.Currency, rate.UnitPrice }, cancellationToken: ct));
+            WITH current_rate AS (
+                INSERT INTO meta_whatsapp_rates(tenant_id, category, currency, unit_price)
+                VALUES (@TenantId, @category, @Currency, @UnitPrice)
+                ON CONFLICT (tenant_id, category) DO UPDATE
+                SET currency = excluded.currency, unit_price = excluded.unit_price
+                RETURNING tenant_id, category, currency, unit_price
+            )
+            INSERT INTO meta_whatsapp_rate_history (tenant_id, category, currency, unit_price, changed_by)
+            SELECT tenant_id, category, currency, unit_price, @UserId FROM current_rate
+            """, new { tenant.TenantId, tenant.UserId, category, rate.Currency, rate.UnitPrice }, cancellationToken: ct));
         return NoContent();
     }
 
