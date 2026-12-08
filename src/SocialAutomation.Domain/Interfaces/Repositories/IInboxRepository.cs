@@ -17,6 +17,7 @@ public interface IInboxRepository
     // Mensagens
     Task<IEnumerable<Message>> GetMessagesAsync(Guid conversationId, Guid tenantId, int limit = 50, CancellationToken ct = default);
     Task<Guid> CreateMessageAsync(Message message, CancellationToken ct = default);
+    Task EnqueueInstagramReplyAsync(Message reply, Guid inboundId, Guid accountId, string recipientId, DateTime expiresAt, CancellationToken ct);
     Task<bool> TryCreateInstagramMessageAsync(Message message, Guid accountId, CancellationToken ct);
     Task<bool> HasRecentInstagramConversationAsync(Guid tenantId, Guid accountId, string recipientId, DateTime since, CancellationToken ct);
 }

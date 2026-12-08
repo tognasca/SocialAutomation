@@ -144,6 +144,27 @@ public class InboxRepository : IInboxRepository
         return message.Id;
     }
 
+    public async Task EnqueueInstagramReplyAsync(Message reply, Guid inboundId, Guid accountId,
+        string recipientId, DateTime expiresAt, CancellationToken ct)
+    {
+        using var db = _connectionFactory.CreateConnection();
+        await db.ExecuteAsync(new CommandDefinition("""
+            WITH reply AS (
+                INSERT INTO messages (id, tenant_id, conversation_id, sender_type, content, status, created_at)
+                SELECT md5('instagram-reply:' || inbound.id::text)::uuid, c.tenant_id, c.id, 'AI', @Content, 'Queued', @CreatedAt
+                FROM conversations c
+                JOIN messages inbound ON inbound.conversation_id = c.id AND inbound.tenant_id = c.tenant_id
+                WHERE c.id = @ConversationId AND c.tenant_id = @TenantId AND c.instagram_account_id = @accountId
+                  AND inbound.id = @inboundId AND inbound.sender_type = 'Lead'
+                ON CONFLICT (id) DO NOTHING
+                RETURNING id
+            )
+            INSERT INTO instagram_reply_outbox (inbound_id, reply_id, account_id, recipient_id, expires_at)
+            SELECT @inboundId, id, @accountId, @recipientId, @expiresAt FROM reply
+            """, new { reply.TenantId, reply.ConversationId, reply.Content, reply.CreatedAt,
+                inboundId, accountId, recipientId, expiresAt }, cancellationToken: ct));
+    }
+
     public async Task<bool> TryCreateInstagramMessageAsync(Message message, Guid accountId, CancellationToken ct)
     {
         using var connection = _connectionFactory.CreateConnection();

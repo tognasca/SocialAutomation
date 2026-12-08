@@ -433,6 +433,18 @@ public sealed class InstagramPostgresTests
             Assert.Single(messages, value => value);
             Assert.True(await inbox.HasRecentInstagramConversationAsync(tenantId, accountId, "recipient", DateTime.UtcNow.AddHours(-24), default));
             Assert.False(await inbox.HasRecentInstagramConversationAsync(tenantId, accountId, "another-recipient", DateTime.UtcNow.AddHours(-24), default));
+            var reply = new Message
+            {
+                TenantId = tenantId, ConversationId = conversationId, Content = "Resposta preparada",
+                CreatedAt = DateTime.UtcNow
+            };
+            await Task.WhenAll(Enumerable.Range(0, 5).Select(_ =>
+                inbox.EnqueueInstagramReplyAsync(reply, message.Id, accountId, "recipient", DateTime.UtcNow.AddHours(24), default)));
+            Assert.Equal(1, await connection.ExecuteScalarAsync<int>(
+                "SELECT count(*) FROM instagram_reply_outbox WHERE inbound_id = @Id", new { message.Id }));
+            Assert.Equal(1, await connection.ExecuteScalarAsync<int>(
+                "SELECT count(*) FROM messages WHERE conversation_id = @conversationId AND status = 'Queued'", new { conversationId }));
+
             var prospects = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ =>
                 new LeadRepository(factory).SaveInstagramProspectAsync(tenantId, "revenda_teste", "Revenda Teste", default)));
             Assert.Single(prospects.Distinct());

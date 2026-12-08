@@ -205,28 +205,13 @@ public class InstagramWebhookProcessor
 
                 if (!string.IsNullOrWhiteSpace(reply))
                 {
-                    // Envia resposta no Instagram do cliente via Graph API Oficial
-                    var sendResult = await _instagramClient.SendTextMessageAsync(
-                        account.PageId,
-                        account.AccessToken,
-                        senderId,
-                        reply,
-                        ct);
-
-                    var sent = !string.IsNullOrEmpty(sendResult?.MessageId);
-                    await _inboxRepository.CreateMessageAsync(new Message
+                    await _inboxRepository.EnqueueInstagramReplyAsync(new Message
                     {
-                        Id = Guid.NewGuid(),
                         TenantId = account.TenantId,
                         ConversationId = conversation.Id,
-                        SenderType = "AI",
-                        InstagramMessageId = sendResult?.MessageId,
                         Content = reply,
-                        Status = sent ? "Sent" : "Failed",
                         CreatedAt = _dateTimeProvider.UtcNow
-                    }, ct);
-                    if (!sent)
-                        throw new InvalidOperationException("A Meta não confirmou o envio da resposta automática.");
+                    }, incomingMsg.Id, account.Id, senderId, receivedAt.AddHours(24), ct);
                 }
             }
         }
