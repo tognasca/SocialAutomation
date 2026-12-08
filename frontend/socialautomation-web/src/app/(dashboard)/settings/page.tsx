@@ -92,6 +92,10 @@ export default function SettingsPage() {
             <span className="block font-medium">Casa dos Dados</span>
             <span className="text-sm text-muted-foreground">Configure a busca empresarial e as campanhas recorrentes.</span>
           </Link>
+          <Link href="/settings/meta" className="rounded-md border p-4 hover:bg-muted">
+            <span className="block font-medium">Central Meta</span>
+            <span className="text-sm text-muted-foreground">Conecte o WhatsApp Cloud e consulte o diagnóstico das integrações Meta.</span>
+          </Link>
           <Link href="/instagram" className="rounded-md border p-4 hover:bg-muted">
             <span className="block font-medium">Instagram</span>
             <span className="text-sm text-muted-foreground">Conecte as contas da empresa e gerencie a publicação e o atendimento.</span>

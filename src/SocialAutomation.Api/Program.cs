@@ -301,6 +301,8 @@ using (var scope = app.Services.CreateScope())
         {
             Environment.GetEnvironmentVariable("MIGRATIONS_PATH"),
 
+            Path.Combine(contentRoot, "src", "SocialAutomation.Infrastructure", "Database", "migrations"),
+
             Path.Combine(
                 contentRoot,
                 "..",
@@ -359,8 +361,7 @@ using (var scope = app.Services.CreateScope())
         }
         else
         {
-            Log.Error(
-                "Nenhuma pasta de migrations com arquivos SQL validos foi localizada.");
+            throw new InvalidOperationException("Nenhuma pasta de migrations com arquivos SQL válidos foi localizada.");
         }
     }
     catch (Exception ex)
@@ -368,6 +369,7 @@ using (var scope = app.Services.CreateScope())
         Log.Error(
             ex,
             "Erro ao aplicar migrations no banco.");
+        throw;
     }
 }
 

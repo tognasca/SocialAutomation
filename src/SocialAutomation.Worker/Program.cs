@@ -27,6 +27,9 @@ builder.Services.AddScoped<AiConversationService>();
 // Workers
 builder.Services.AddHostedService<SocialAutomation.Worker.Workers.HealthCheckWorker>();
 builder.Services.AddHostedService<SocialAutomation.Worker.Workers.InstagramWebhookWorker>();
+builder.Services.AddHostedService<SocialAutomation.Worker.Workers.InstagramReplyWorker>();
+builder.Services.AddHostedService<SocialAutomation.Worker.Workers.WhatsAppRetentionWorker>();
+builder.Services.AddHostedService<SocialAutomation.Worker.Workers.WhatsAppTokenWorker>();
 builder.Services.AddScoped<SocialAutomation.Application.Content.Services.ContentService>();
 builder.Services.AddHostedService<SocialAutomation.Worker.Workers.ContentPublisherWorker>();
 builder.Services.AddHostedService<SocialAutomation.Worker.Workers.ProspectingWorker>();

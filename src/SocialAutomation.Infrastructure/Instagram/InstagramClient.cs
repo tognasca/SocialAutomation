@@ -18,7 +18,7 @@ public class InstagramClient : IInstagramClient
 
     private readonly string _appId;
     private readonly string _appSecret;
-    private const string GraphApiVersion = "v21.0";
+    private readonly string _graphApiVersion;
     private const string GraphApiBaseUrl = "https://graph.facebook.com";
 
     public InstagramClient(
@@ -31,6 +31,7 @@ public class InstagramClient : IInstagramClient
         _logger = logger;
         _integrationLogRepository = integrationLogRepository;
 
+        _graphApiVersion = Meta.MetaGraph.GetVersion(configuration, instagram: true);
         _appId = configuration["Instagram:AppId"] ?? string.Empty;
         _appSecret = configuration["Instagram:AppSecret"] ?? string.Empty;
     }
@@ -53,12 +54,12 @@ public class InstagramClient : IInstagramClient
         var scopeString = Uri.EscapeDataString(string.Join(",", scopes));
         var encodedRedirect = Uri.EscapeDataString(redirectUri);
 
-        return $"https://www.facebook.com/{GraphApiVersion}/dialog/oauth?client_id={_appId}&redirect_uri={encodedRedirect}&scope={scopeString}&response_type=code&state={state}";
+        return $"https://www.facebook.com/{_graphApiVersion}/dialog/oauth?client_id={_appId}&redirect_uri={encodedRedirect}&scope={scopeString}&response_type=code&state={state}";
     }
 
     public async Task<MetaOAuthTokenResponse?> ExchangeCodeForTokenAsync(string code, string redirectUri, CancellationToken ct = default)
     {
-        var url = $"{GraphApiBaseUrl}/{GraphApiVersion}/oauth/access_token" +
+        var url = $"{GraphApiBaseUrl}/{_graphApiVersion}/oauth/access_token" +
                   $"?client_id={_appId}" +
                   $"&redirect_uri={Uri.EscapeDataString(redirectUri)}" +
                   $"&client_secret={Uri.EscapeDataString(_appSecret)}" +
@@ -69,7 +70,7 @@ public class InstagramClient : IInstagramClient
 
     public async Task<MetaOAuthTokenResponse?> GetLongLivedUserTokenAsync(string shortLivedToken, CancellationToken ct = default)
     {
-        var url = $"{GraphApiBaseUrl}/{GraphApiVersion}/oauth/access_token" +
+        var url = $"{GraphApiBaseUrl}/{_graphApiVersion}/oauth/access_token" +
                   $"?grant_type=fb_exchange_token" +
                   $"&client_id={_appId}" +
                   $"&client_secret={Uri.EscapeDataString(_appSecret)}" +
@@ -81,17 +82,17 @@ public class InstagramClient : IInstagramClient
     public async Task<List<MetaPageData>> GetUserPagesWithInstagramAccountsAsync(string userAccessToken, CancellationToken ct = default)
     {
         var fields = "id,name,access_token,instagram_business_account{id,username,name,profile_picture_url}";
-        var url = $"{GraphApiBaseUrl}/{GraphApiVersion}/me/accounts?fields={fields}&access_token={userAccessToken}";
+        var url = $"{GraphApiBaseUrl}/{_graphApiVersion}/me/accounts?fields={fields}";
 
-        var response = await ExecuteWithLoggingAsync<MetaAccountsResponse>(HttpMethod.Get, url, "GetUserPagesWithInstagram", null, null, ct);
+        var response = await ExecuteWithLoggingAsync<MetaAccountsResponse>(HttpMethod.Get, url, "GetUserPagesWithInstagram", null, null, ct, userAccessToken);
         return response?.Data ?? new List<MetaPageData>();
     }
 
     public async Task<bool> SubscribeAppToPageWebhooksAsync(string pageId, string pageAccessToken, CancellationToken ct = default)
     {
-        var url = $"{GraphApiBaseUrl}/{GraphApiVersion}/{pageId}/subscribed_apps?subscribed_fields=messages,message_deliveries,message_reads&access_token={pageAccessToken}";
+        var url = $"{GraphApiBaseUrl}/{_graphApiVersion}/{pageId}/subscribed_apps?subscribed_fields=messages,message_deliveries,message_reads";
 
-        using var response = await ExecuteWithLoggingAsync<JsonDocument>(HttpMethod.Post, url, "SubscribeAppToPageWebhooks", null, null, ct);
+        using var response = await ExecuteWithLoggingAsync<JsonDocument>(HttpMethod.Post, url, "SubscribeAppToPageWebhooks", null, null, ct, pageAccessToken);
         if (response != null && response.RootElement.TryGetProperty("success", out var successEl))
         {
             return successEl.GetBoolean();
@@ -107,7 +108,7 @@ public class InstagramClient : IInstagramClient
         string text,
         CancellationToken ct = default)
     {
-        var url = $"{GraphApiBaseUrl}/{GraphApiVersion}/{pageId}/messages";
+        var url = $"{GraphApiBaseUrl}/{_graphApiVersion}/{pageId}/messages";
 
         var payload = new
         {
@@ -123,7 +124,7 @@ public class InstagramClient : IInstagramClient
     public Task<MetaSendMessageResponse?> SendPrivateReplyAsync(
         string pageId, string pageAccessToken, string commentId, string text, CancellationToken ct)
     {
-        var url = $"{GraphApiBaseUrl}/{GraphApiVersion}/{pageId}/messages";
+        var url = $"{GraphApiBaseUrl}/{_graphApiVersion}/{pageId}/messages";
         var payload = JsonSerializer.Serialize(new { recipient = new { comment_id = commentId }, message = new { text } });
         return ExecuteWithLoggingAsync<MetaSendMessageResponse>(
             HttpMethod.Post, url, "SendPrivateReply", payload, null, ct, pageAccessToken);
@@ -134,13 +135,13 @@ public class InstagramClient : IInstagramClient
         string pageAccessToken,
         CancellationToken ct = default)
     {
-        var url = $"{GraphApiBaseUrl}/{GraphApiVersion}/{instagramScopedId}?fields=id,username,name,profile_pic&access_token={pageAccessToken}";
-        return await ExecuteWithLoggingAsync<MetaUserProfileResponse>(HttpMethod.Get, url, "GetInstagramUserProfile", null, null, ct);
+        var url = $"{GraphApiBaseUrl}/{_graphApiVersion}/{instagramScopedId}?fields=id,username,name,profile_pic";
+        return await ExecuteWithLoggingAsync<MetaUserProfileResponse>(HttpMethod.Get, url, "GetInstagramUserProfile", null, null, ct, pageAccessToken);
     }
 
     public async Task<JsonElement?> SearchAsync(string businessId, string token, string query, bool hashtag, CancellationToken ct)
     {
-        var graph = $"{GraphApiBaseUrl}/{GraphApiVersion}";
+        var graph = $"{GraphApiBaseUrl}/{_graphApiVersion}";
         if (!hashtag)
         {
             var fields = Uri.EscapeDataString($"business_discovery.username({query}){{username,name,biography,website,profile_picture_url,followers_count,media_count}}");
@@ -162,7 +163,7 @@ public class InstagramClient : IInstagramClient
 
     public async Task<string> PublishAsync(string businessId, string token, string type, string mediaUrl, string caption, CancellationToken ct)
     {
-        var graph = $"{GraphApiBaseUrl}/{GraphApiVersion}";
+        var graph = $"{GraphApiBaseUrl}/{_graphApiVersion}";
         var options = new Dictionary<string, string>
         {
             [type == "Reel" ? "video_url" : "image_url"] = mediaUrl
@@ -181,7 +182,7 @@ public class InstagramClient : IInstagramClient
 
     public async Task<string> PublishCarouselAsync(string businessId, string token, IReadOnlyList<string> mediaUrls, string caption, CancellationToken ct)
     {
-        var graph = $"{GraphApiBaseUrl}/{GraphApiVersion}";
+        var graph = $"{GraphApiBaseUrl}/{_graphApiVersion}";
         var children = new List<string>(mediaUrls.Count);
 
         foreach (var url in mediaUrls)

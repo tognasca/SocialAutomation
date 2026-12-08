@@ -13,6 +13,7 @@ public class InstagramAccountRepository : IInstagramAccountRepository
 {
     private readonly DbConnectionFactory _connectionFactory;
 
+    private const string EncryptedPageTokenPrefix = "ig-page:v1:";
     private readonly IConfiguration _configuration;
 
     public InstagramAccountRepository(DbConnectionFactory connectionFactory, IConfiguration configuration)
@@ -36,13 +37,13 @@ public class InstagramAccountRepository : IInstagramAccountRepository
             new { Id = id, TenantId = tenantId });
         if (account?.UserAccessToken is { } encrypted)
             account.UserAccessToken = Decrypt(encrypted, tenantId);
-        return account;
+        return UnprotectPageToken(account);
     }
 
     public async Task<InstagramAccount?> GetByBusinessIdAsync(string businessId, CancellationToken ct = default)
     {
         using var connection = _connectionFactory.CreateConnection();
-        return await connection.QueryFirstOrDefaultAsync<InstagramAccount>(
+        var account = await connection.QueryFirstOrDefaultAsync<InstagramAccount>(
             @"SELECT id, tenant_id AS TenantId, instagram_business_id AS InstagramBusinessId,
                      instagram_user_id AS InstagramUserId, page_id AS PageId, page_name AS PageName,
                      username, name, profile_picture_url AS ProfilePictureUrl,
@@ -53,12 +54,13 @@ public class InstagramAccountRepository : IInstagramAccountRepository
               WHERE instagram_business_id = @BusinessId AND status = 1
                 AND (SELECT count(*) FROM instagram_accounts WHERE instagram_business_id = @BusinessId AND status = 1) = 1",
             new { BusinessId = businessId });
+        return UnprotectPageToken(account);
     }
 
     public async Task<InstagramAccount?> GetByPageIdAsync(string pageId, CancellationToken ct = default)
     {
         using var connection = _connectionFactory.CreateConnection();
-        return await connection.QueryFirstOrDefaultAsync<InstagramAccount>(
+        var account = await connection.QueryFirstOrDefaultAsync<InstagramAccount>(
             @"SELECT id, tenant_id AS TenantId, instagram_business_id AS InstagramBusinessId,
                      instagram_user_id AS InstagramUserId, page_id AS PageId, page_name AS PageName,
                      username, name, profile_picture_url AS ProfilePictureUrl,
@@ -69,12 +71,13 @@ public class InstagramAccountRepository : IInstagramAccountRepository
               WHERE page_id = @PageId AND status = 1
                 AND (SELECT count(*) FROM instagram_accounts WHERE page_id = @PageId AND status = 1) = 1",
             new { PageId = pageId });
+        return UnprotectPageToken(account);
     }
 
     public async Task<IEnumerable<InstagramAccount>> GetAllByTenantAsync(Guid tenantId, CancellationToken ct = default)
     {
         using var connection = _connectionFactory.CreateConnection();
-        return await connection.QueryAsync<InstagramAccount>(
+        var accounts = await connection.QueryAsync<InstagramAccount>(
             @"SELECT id, tenant_id AS TenantId, instagram_business_id AS InstagramBusinessId,
                      instagram_user_id AS InstagramUserId, page_id AS PageId, page_name AS PageName,
                      username, name, profile_picture_url AS ProfilePictureUrl,
@@ -85,6 +88,9 @@ public class InstagramAccountRepository : IInstagramAccountRepository
               WHERE tenant_id = @TenantId
               ORDER BY created_at DESC",
             new { TenantId = tenantId });
+        foreach (var account in accounts)
+            UnprotectPageToken(account);
+        return accounts;
     }
 
     public async Task<Guid> CreateOrUpdateAsync(InstagramAccount account, CancellationToken ct = default)
@@ -128,7 +134,7 @@ public class InstagramAccountRepository : IInstagramAccountRepository
             account.Username,
             account.Name,
             account.ProfilePictureUrl,
-            account.AccessToken,
+            AccessToken = EncryptedPageTokenPrefix + Encrypt(account.AccessToken, account.TenantId),
             UserAccessToken = account.UserAccessToken is { } token ? Encrypt(token, account.TenantId) : null,
             account.TokenExpiresAt,
             Status = (short)account.Status,
@@ -176,6 +182,14 @@ public class InstagramAccountRepository : IInstagramAccountRepository
             "SELECT COUNT(*) FROM instagram_accounts WHERE tenant_id = @TenantId AND status = 1",
             new { TenantId = tenantId });
     }
+    private InstagramAccount? UnprotectPageToken(InstagramAccount? account)
+    {
+        if (account?.AccessToken.StartsWith(EncryptedPageTokenPrefix, StringComparison.Ordinal) == true)
+            account.AccessToken = Decrypt(account.AccessToken[EncryptedPageTokenPrefix.Length..], account.TenantId);
+
+        return account;
+    }
+
     private byte[] GetEncryptionKey()
     {
         var key = _configuration["Instagram:TokenEncryptionKey"];
