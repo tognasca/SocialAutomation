@@ -8,7 +8,7 @@ Acesse **Configurações → Central Meta** para diagnóstico do WhatsApp Cloud,
 2. Em Webhooks na Meta, registre `https://<api>/api/webhooks/whatsapp` para o objeto `whatsapp_business_account` e o campo `messages`. Use a mesma configuração do app que emite o token do Embedded Signup.
 3. Prepare e abra o cadastro pela Central Meta. Confira WABA, escopos, inscrição e o último webhook. Se a Meta exigir registro do número, envie `POST /api/meta/whatsapp/{phoneId}/register` com `{ "pin": "<PIN de 6 dígitos>" }`. Guarde o PIN fora dos logs e do histórico.
 4. Sincronize os templates. Para enviar um template aprovado de teste, use `POST /api/meta/whatsapp/{phoneId}/messages/template` com `recipient` no formato internacional sem o sinal de mais, `name`, `language` e, se necessário, `components` conforme o formato Meta. A rota também exige `conversations.reply`. Antes de repetir um envio com resultado incerto, confira a entrega no destino ou na Meta.
-5. Cadastre as tarifas na Central e confira os eventos faturáveis. A estimativa multiplica as entregas faturáveis dos últimos 30 dias pela tarifa atual da empresa, por categoria. Concilie o valor com a fatura do provedor, que considera mercado de destino, faixas e regras comerciais.
+5. Cadastre as tarifas na Central e confira os eventos faturáveis. A estimativa usa a tarifa registrada para a categoria e em vigor na data do recebimento do webhook. A visão agrupa as entregas faturáveis dos últimos 30 dias por categoria e moeda. Tarifas existentes migradas passam a vigorar na data da migration, pois a versão anterior não guardava o início da vigência. Concilie o valor com a fatura do provedor, que considera mercado de destino, faixas e regras comerciais.
 6. Teste reconexão, assinatura inválida, entrega duplicada e tentativa de acesso com outra empresa. O WhatsApp registra identificadores de evento em hash e metadados de entrega. O Inbox armazena textos e números de contato criptografados por empresa. Os registros do número são removidos ao desvinculá-lo. A associação de uma WABA a uma empresa persiste após desvincular um número.
 7. Valide também OAuth, recebimento de mensagens, comentários e publicação no Instagram. A Graph API usa `v24.0` por padrão. Configure `INSTAGRAM_GRAPH_API_VERSION` e `META_WHATSAPP_GRAPH_API_VERSION` para mudar cada canal independentemente. Ambos herdam `META_GRAPH_API_VERSION` quando não configurados. Aplique a mesma configuração à API e ao Worker. O catálogo local rejeita versões ausentes ou expiradas e informa na Central as expirações nos próximos 90 dias. Revise o catálogo ao adotar uma versão nova e confirme o cronograma oficial antes do rollout. A `v24.0` é a candidata inicial por já estar na implementação reaproveitada e ter suporte Graph até 18/02/2028. Homologue as permissões e os endpoints de cada canal antes de alterar a versão em produção. Para rollback, fixe uma versão já homologada que ainda conste como suportada. [Calendário oficial da Graph API](https://developers.facebook.com/docs/graph-api/changelog/versions/)
 
@@ -26,15 +26,21 @@ A página inicial apresenta uma demonstração interativa com dados de exemplo. 
 
 ## Atualização Docker e rollback
 
-Execute do checkout de produção em PowerShell, após homologar a revisão e obter aprovação. Use o mesmo diretório, arquivo `.env`, projeto Docker Compose e volumes da instância em execução. Pare se uma etapa falhar e confira a existência do backup antes de avançar.
+Execute de `C:\git\SocialAutomation` em PowerShell, após homologar a revisão e obter aprovação. Use o mesmo diretório, arquivo `.env`, projeto Docker Compose e volumes da instância em execução. Pare se uma etapa falhar e confira a existência do backup antes de avançar.
 
 ```powershell
+Set-Location C:\git\SocialAutomation
 $previousRevision = (git rev-parse HEAD).Trim()
 $previousRevision | Set-Content -NoNewline .git/meta-pre-update-revision
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+$backupDir = Read-Host 'Caminho de backup com acesso restrito e fora do checkout'
+New-Item -ItemType Directory -Force -Path $backupDir | Out-Null
+Copy-Item .env (Join-Path $backupDir "socialautomation-$stamp.env")
+docker compose --env-file .env -f docker-compose.prod.yml images |
+    Set-Content (Join-Path $backupDir "socialautomation-$stamp-images.txt")
 
 docker compose --env-file .env -f docker-compose.prod.yml exec -T postgres sh -ec 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc -f /tmp/sa-pre-meta.dump && pg_restore -l /tmp/sa-pre-meta.dump >/dev/null'
-docker compose --env-file .env -f docker-compose.prod.yml cp postgres:/tmp/sa-pre-meta.dump ".\sa-pre-meta-$stamp.dump"
+docker compose --env-file .env -f docker-compose.prod.yml cp postgres:/tmp/sa-pre-meta.dump (Join-Path $backupDir "sa-pre-meta-$stamp.dump")
 
 git switch master
 git pull --ff-only origin master
@@ -45,7 +51,7 @@ docker compose --env-file .env -f docker-compose.prod.yml logs --tail=100 api wo
 curl.exe --fail http://localhost:5010/health/ready
 ```
 
-Para rollback da aplicação, recupere o SHA salvo. As migrations `029_meta_whatsapp.sql`, `030_whatsapp_inbox.sql` e `031_whatsapp_token_health.sql` são aditivas e podem permanecer aplicadas durante esse rollback. Restaure o banco em uma operação separada apenas se houver necessidade de recuperar dados.
+Para rollback da aplicação, recupere o SHA salvo. As migrations `029_meta_whatsapp.sql` a `033_whatsapp_rate_history.sql` são aditivas e podem permanecer aplicadas durante esse rollback. Restaure o banco em uma operação separada apenas se houver necessidade de recuperar dados. Uma versão anterior a `1018b49` exige reconexão das contas de Instagram cujos tokens de Página foram gravados com o novo formato criptografado. Os tokens antigos continuam legíveis na versão atual até a reconexão.
 
 ```powershell
 $previousRevision = (Get-Content .git/meta-pre-update-revision).Trim()
