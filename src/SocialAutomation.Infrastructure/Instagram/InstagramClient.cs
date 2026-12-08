@@ -18,7 +18,7 @@ public class InstagramClient : IInstagramClient
 
     private readonly string _appId;
     private readonly string _appSecret;
-    private const string GraphApiVersion = "v21.0";
+    private readonly string GraphApiVersion;
     private const string GraphApiBaseUrl = "https://graph.facebook.com";
 
     public InstagramClient(
@@ -30,6 +30,10 @@ public class InstagramClient : IInstagramClient
         _httpClient = httpClient;
         _logger = logger;
         _integrationLogRepository = integrationLogRepository;
+
+        GraphApiVersion = configuration["Instagram:GraphApiVersion"] ?? "v21.0";
+        if (!System.Text.RegularExpressions.Regex.IsMatch(GraphApiVersion, @"\Av[0-9]+\.[0-9]+\z"))
+            throw new ArgumentException("Instagram:GraphApiVersion must have format vNN.N.");
 
         _appId = configuration["Instagram:AppId"] ?? string.Empty;
         _appSecret = configuration["Instagram:AppSecret"] ?? string.Empty;
