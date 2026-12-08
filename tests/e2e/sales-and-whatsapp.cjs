@@ -59,7 +59,7 @@ async function main() {
     const suffix = String(parseInt(tag, 16)).padStart(10, '0')
     const waba = '92' + suffix
     const phone = '93' + suffix
-    execFileSync('docker', ['exec', 'sa-meta-e2e-pg', 'psql', '-v', 'ON_ERROR_STOP=1', '-U', 'postgres', '-d', 'sa_browser_e2e', '-c',
+    execFileSync('docker', ['exec', process.env.SA_E2E_POSTGRES_CONTAINER || 'sa-meta-e2e-pg', 'psql', '-v', 'ON_ERROR_STOP=1', '-U', 'postgres', '-d', 'sa_browser_e2e', '-c',
       `INSERT INTO meta_whatsapp_business_accounts (waba_id, tenant_id) VALUES ('${waba}', '${a.tenant}');
         INSERT INTO meta_whatsapp_accounts (phone_id, tenant_id, waba_id, encrypted_token, scopes)
         VALUES ('${phone}', '${a.tenant}', '${waba}', 'synthetic-fixture', ARRAY[]::text[]);`])
