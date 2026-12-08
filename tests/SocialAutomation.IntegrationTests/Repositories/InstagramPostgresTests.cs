@@ -61,6 +61,22 @@ public sealed class InstagramPostgresTests
         Assert.Equal(1, await db.ExecuteScalarAsync<int>(
             "SELECT count(*) FROM meta_whatsapp_events WHERE tenant_id = @tenantId AND billable", new { tenantId }));
 
+        using var ratesHttp = new HttpClient();
+        var ratesGraph = new MetaGraph(ratesHttp, settings);
+        var rateAdmin = new MetaController(settings, new ImportTenant(tenantId, Guid.NewGuid()), factory, ratesGraph,
+            secrets, new WhatsAppTokenHealth(factory, settings, secrets, ratesGraph));
+        Assert.IsType<NoContentResult>(await rateAdmin.SetRate("utility", new("BRL", 0.10m), default));
+        await db.ExecuteAsync("""
+            INSERT INTO meta_whatsapp_events(tenant_id, phone_id, event_key, kind, pricing_category, billable)
+            VALUES (@tenantId, '234', 'after-rate', 'delivered', 'utility', true)
+            """, new { tenantId });
+        Assert.IsType<NoContentResult>(await rateAdmin.SetRate("utility", new("BRL", 0.20m), default));
+        var ratesResult = Assert.IsType<OkObjectResult>(await rateAdmin.Diagnose(default));
+        var rates = System.Text.Json.JsonSerializer.SerializeToElement(ratesResult.Value).GetProperty("usage").EnumerateArray().ToArray();
+        Assert.Single(rates, item => item.GetProperty("estimatedCost").ValueKind == System.Text.Json.JsonValueKind.Null);
+        Assert.Single(rates, item => item.GetProperty("estimatedCost").ValueKind == System.Text.Json.JsonValueKind.Number &&
+            item.GetProperty("estimatedCost").GetDecimal() == 0.10m);
+
         var time = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         var messagePayload = """
             {"object":"whatsapp_business_account","entry":[{"id":"123","changes":[{
@@ -349,6 +365,9 @@ public sealed class InstagramPostgresTests
             Assert.Equal("test-user-token", (await repository.GetByIdAsync(accountId, tenantId))?.UserAccessToken);
             Assert.NotEqual("test-user-token", await connection.ExecuteScalarAsync<string>(
                 "SELECT user_access_token FROM instagram_accounts WHERE id = @accountId", new { accountId }));
+            Assert.Equal("page-token", (await repository.GetByIdAsync(accountId, tenantId))?.AccessToken);
+            Assert.NotEqual("page-token", await connection.ExecuteScalarAsync<string>(
+                "SELECT access_token FROM instagram_accounts WHERE id = @accountId", new { accountId }));
             Assert.Null(await repository.GetByIdAsync(accountId, Guid.NewGuid()));
 
             var queue = new InstagramWebhookEventRepository(factory);

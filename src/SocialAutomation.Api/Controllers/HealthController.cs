@@ -42,9 +42,9 @@ public class HealthController : ControllerBase
             await connection.QueryFirstOrDefaultAsync<int>("SELECT 1");
             checks["postgresql"] = "healthy";
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            checks["postgresql"] = $"unhealthy: {ex.Message}";
+            checks["postgresql"] = "unhealthy";
         }
 
         try
@@ -53,9 +53,9 @@ public class HealthController : ControllerBase
             await db.PingAsync();
             checks["redis"] = "healthy";
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            checks["redis"] = $"unhealthy: {ex.Message}";
+            checks["redis"] = "unhealthy";
         }
 
         var allHealthy = checks.Values.All(v => v == "healthy");
