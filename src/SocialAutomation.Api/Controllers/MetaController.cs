@@ -53,10 +53,13 @@ public sealed class MetaController(
               AND e.created_at >= now() - interval '7 days'
             ORDER BY e.created_at DESC LIMIT 30
             """, new { tenant.TenantId }, cancellationToken: ct));
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
         return Ok(new
         {
             instagramFailures,
             graphVersion = MetaGraph.GetVersion(configuration),
+            whatsappGraph = MetaGraph.GetVersionInfo(configuration, instagram: false, today),
+            instagramGraph = MetaGraph.GetVersionInfo(configuration, instagram: true, today),
             signupConfigured = SignupConfigured,
             webhookConfigured = !string.IsNullOrWhiteSpace(Setting("VerifyToken")),
             accounts, usage, templates

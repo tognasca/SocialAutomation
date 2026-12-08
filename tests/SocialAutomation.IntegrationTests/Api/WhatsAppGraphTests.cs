@@ -49,6 +49,37 @@ public sealed class WhatsAppGraphTests
     }
 
     [Fact]
+    public void ProductVersionsOverrideSharedVersionAndReportUpcomingRetirement()
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Meta:GraphApiVersion"] = "v24.0",
+            ["Instagram:GraphApiVersion"] = "v21.0",
+            ["Meta:WhatsApp:GraphApiVersion"] = "v25.0"
+        }).Build();
+        var date = new DateOnly(2026, 12, 8);
+
+        Assert.Equal(new GraphVersionInfo("v21.0", new(2027, 1, 21), true),
+            MetaGraph.GetVersionInfo(configuration, true, date));
+        Assert.Equal(new GraphVersionInfo("v25.0", new(2028, 7, 29), false),
+            MetaGraph.GetVersionInfo(configuration, false, date));
+        Assert.Throws<InvalidOperationException>(
+            () => MetaGraph.GetVersionInfo(configuration, true, new(2027, 1, 21)));
+    }
+
+    [Theory]
+    [InlineData("v20.0")]
+    [InlineData("v999.0")]
+    [InlineData("v24.0/path")]
+    public void UnsupportedVersionsAreRejected(string version)
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(
+            new Dictionary<string, string?> { ["Meta:GraphApiVersion"] = version }).Build();
+        Assert.Throws<InvalidOperationException>(
+            () => MetaGraph.GetVersionInfo(configuration, false, new(2026, 12, 8)));
+    }
+
+    [Fact]
     public void EncryptedTokenCannotBeOpenedByAnotherTenant()
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>

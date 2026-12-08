@@ -31,7 +31,7 @@ public class InstagramClient : IInstagramClient
         _logger = logger;
         _integrationLogRepository = integrationLogRepository;
 
-        _graphApiVersion = Meta.MetaGraph.GetVersion(configuration);
+        _graphApiVersion = Meta.MetaGraph.GetVersion(configuration, instagram: true);
         _appId = configuration["Instagram:AppId"] ?? string.Empty;
         _appSecret = configuration["Instagram:AppSecret"] ?? string.Empty;
     }

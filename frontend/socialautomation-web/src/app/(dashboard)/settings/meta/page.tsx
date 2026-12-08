@@ -6,6 +6,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import api from '@/lib/api'
 
+type GraphVersionInfo = { version: string; expiresOn: string | null; expiresSoon: boolean }
+
 type Signup = { nonce: string; appId: string; configId: string; version: string }
 type Assets = { wabaId: string; phoneId: string }
 type FacebookSdk = {
@@ -13,7 +15,8 @@ type FacebookSdk = {
   login(callback: (result: { authResponse?: { code?: string } }) => void, options: object): void
 }
 type Diagnosis = {
-  graphVersion: string
+  instagramGraph: GraphVersionInfo
+  whatsappGraph: GraphVersionInfo
   signupConfigured: boolean
   webhookConfigured: boolean
   accounts: { phoneId: string; wabaId: string; expiresAt: string | null; expiresSoon: boolean;
@@ -130,7 +133,15 @@ export default function MetaSettings() {
       {diagnosis && <>
         <section className="space-y-3 rounded-lg border p-4">
           <h2 className="text-xl font-semibold">WhatsApp Cloud</h2>
-          <p>Graph API {diagnosis.graphVersion} · Webhook {diagnosis.webhookConfigured ? 'configurado' : 'pendente'}</p>
+          <p>Webhook WhatsApp {diagnosis.webhookConfigured ? 'configurado' : 'pendente'}</p>
+          {([['Instagram', diagnosis.instagramGraph], ['WhatsApp', diagnosis.whatsappGraph]] as const)
+            .map(([channel, graph]) => (
+              <p key={channel}>
+                {channel} Graph API {graph.version}
+                {graph.expiresOn && <> · Expira em <time dateTime={graph.expiresOn}>{graph.expiresOn}</time></>}
+                {graph.expiresSoon && <strong> · Expiração próxima</strong>}
+              </p>
+            ))}
           {diagnosis.signupConfigured
             ? <Script src="https://connect.facebook.net/pt_BR/sdk.js" onReady={() => setSdkReady(true)}
                 onError={() => setMessage('Não foi possível carregar o SDK da Meta.')} />
