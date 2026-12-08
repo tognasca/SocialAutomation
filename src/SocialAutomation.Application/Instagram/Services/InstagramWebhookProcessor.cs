@@ -66,7 +66,10 @@ public class InstagramWebhookProcessor
                 continue;
 
             var messageId = messageEl.TryGetProperty("mid", out var midEl) ? midEl.GetString() ?? "" : "";
-            var text = messageEl.TryGetProperty("text", out var textEl) ? textEl.GetString() ?? "" : "";
+            var messageText = ReadString(messageEl, "text");
+            var attachment = DescribeAttachments(messageEl);
+            var text = string.IsNullOrWhiteSpace(messageText) ? attachment ?? "" : messageText;
+
             var senderId = messaging.TryGetProperty("sender", out var senderEl) && senderEl.TryGetProperty("id", out var sId)
                 ? sId.GetString() ?? "" : "";
 
@@ -175,7 +178,7 @@ public class InstagramWebhookProcessor
             await _inboxRepository.UpdateConversationAsync(conversation, ct);
 
             // 6. Se a conversa estiver em modo IA_ATIVA -> Executa a IA e responde
-            if (receivedAt >= now.AddHours(-24) &&
+            if (!string.IsNullOrWhiteSpace(messageText) && receivedAt >= now.AddHours(-24) &&
                 string.Equals(conversation.Mode, "IA_ATIVA", StringComparison.OrdinalIgnoreCase))
             {
                 // Human requests go through the existing handoff path.
@@ -227,6 +230,30 @@ public class InstagramWebhookProcessor
                 }
             }
         }
+    }
+
+    private static string? DescribeAttachments(JsonElement message)
+    {
+        var attachments = new List<string>();
+        if (message.TryGetProperty("attachments", out var array) && array.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in array.EnumerateArray())
+                attachments.Add(ReadString(item, "type") switch
+                {
+                    "image" => "Imagem",
+                    "video" => "Vídeo",
+                    "audio" => "Áudio",
+                    "file" => "Arquivo",
+                    "share" or "ig_reel" or "story_mention" => "Compartilhamento",
+                    _ => "Anexo"
+                });
+        }
+        else if (message.TryGetProperty("attachment", out var legacy) && legacy.ValueKind == JsonValueKind.Object)
+        {
+            attachments.Add("Anexo");
+        }
+
+        return attachments.Count == 0 ? null : $"[{string.Join(", ", attachments.Distinct())}]";
     }
 
     private async Task ProcessCommentsAsync(JsonElement changes, InstagramAccount account, CancellationToken ct)

@@ -82,7 +82,7 @@ public sealed record WhatsAppWebhookEvent(string WabaId, string PhoneId, string 
             {
                 var id = ReadString(message, "id");
                 var contact = ReadString(message, "from");
-                var body = ReadString(Property(message, "text"), "body");
+                var body = DescribeIncoming(message);
                 if (string.IsNullOrEmpty(id) || contact is not { Length: >= 6 and <= 15 } ||
                     !contact.All(char.IsAsciiDigit) || string.IsNullOrWhiteSpace(body) || body.Length > 4096 ||
                     !long.TryParse(ReadString(message, "timestamp"), out var unix) ||
@@ -93,6 +93,33 @@ public sealed record WhatsAppWebhookEvent(string WabaId, string PhoneId, string 
             }
         }
         return incoming;
+    }
+
+    private static string? DescribeIncoming(JsonElement message)
+    {
+        var type = ReadString(message, "type");
+        var text = ReadString(Property(message, "text"), "body");
+        if (type is null or "text")
+            return text;
+
+        return type switch
+        {
+            "image" => DescribeMedia("Imagem", Property(message, type)),
+            "video" => DescribeMedia("Vídeo", Property(message, type)),
+            "document" => DescribeMedia("Documento", Property(message, type)),
+            "audio" => "[Áudio]",
+            "sticker" => "[Figurinha]",
+            "location" => "[Localização]",
+            "contacts" => "[Contato compartilhado]",
+            "interactive" or "button" => "[Resposta interativa]",
+            _ => "[Mensagem de formato não reconhecido]"
+        };
+    }
+
+    private static string DescribeMedia(string label, JsonElement media)
+    {
+        var caption = ReadString(media, "caption");
+        return string.IsNullOrWhiteSpace(caption) ? $"[{label}]" : $"[{label}] {caption}";
     }
 
     private static string Hash(string kind, string id) =>
